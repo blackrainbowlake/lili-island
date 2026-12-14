@@ -1,0 +1,14 @@
+{
+  "name": "purr-island",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《小狸的呼噜岛》 — 小学一年级语数英 3D 伴学互动岛屿与家长多题源后台",
+  "scripts": {
+    "dev:server": "pnpm --dir server dev",
+    "dev:client": "pnpm --dir client dev",
+    "build:server": "pnpm --dir server build",
+    "build:client": "pnpm --dir client build",
+    "typecheck": "pnpm --dir server typecheck && pnpm --dir client typecheck",
+    "test:api": "pnpm --dir server test"
+  }
+}

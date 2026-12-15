@@ -1,5 +1,6 @@
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
@@ -68,8 +69,35 @@ export function createApp(dbPath?: string): PurrApp {
   const db = new PurrDb(dbPath ?? process.env.PURR_DB_PATH ?? resolveDefaultDbPath());
   const app = express();
 
+  // 自定义小狸 GLB 模型与 SQLite 数据库放在同一目录，确保开发库和测试临时库完全隔离。
+  const resolvedDbPath = path.resolve(db.filePath);
+  const customCatModelPath = path.join(path.dirname(resolvedDbPath), 'custom_tabby_cat.glb');
+  const MAX_CUSTOM_MODEL_BYTES = 25 * 1024 * 1024;
+
+  interface CustomCatModelStatus {
+    exists: boolean;
+    sizeBytes: number;
+    updatedAt: string | null;
+  }
+
+  const readCustomCatModelStatus = (): CustomCatModelStatus => {
+    try {
+      const stat = fs.statSync(customCatModelPath);
+      if (!stat.isFile()) {
+        return { exists: false, sizeBytes: 0, updatedAt: null };
+      }
+      return {
+        exists: true,
+        sizeBytes: stat.size,
+        updatedAt: stat.mtime.toISOString(),
+      };
+    } catch {
+      return { exists: false, sizeBytes: 0, updatedAt: null };
+    }
+  };
+
   app.use(cors());
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '35mb' }));
 
   /* ------------------------------ 健康检查 ------------------------------ */
 
@@ -370,6 +398,55 @@ export function createApp(dbPath?: string): PurrApp {
 
   app.get('/api/demo-external-feed', (_req: Request, res: Response) => {
     res.json(buildDemoExternalFeed());
+  });
+
+  /* --------------------- 自定义小狸 3D GLB 模型 --------------------- */
+
+  app.get('/api/custom-model/tabby_cat.glb', (_req: Request, res: Response) => {
+    let buffer: Buffer;
+    try {
+      buffer = fs.readFileSync(customCatModelPath);
+    } catch {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'model/gltf-binary');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  });
+
+  app.get('/api/admin/custom-cat-model', (_req: Request, res: Response) => {
+    res.json(readCustomCatModelStatus());
+  });
+
+  app.post('/api/admin/custom-cat-model', (req: Request, res: Response) => {
+    const body = asRecord(req.body);
+    const dataBase64 = readString(body.dataBase64).trim();
+    if (!dataBase64) throw new HttpError(400, '缺少模型文件内容 dataBase64');
+    const buf = Buffer.from(dataBase64, 'base64');
+    if (buf.length <= 12) {
+      throw new HttpError(400, '模型文件内容过短，不是有效的 .glb 文件');
+    }
+    if (buf.length > MAX_CUSTOM_MODEL_BYTES) {
+      throw new HttpError(400, '模型文件超过 25MB 上限，请压缩后再上传');
+    }
+    if (buf.subarray(0, 4).toString('ascii') !== 'glTF') {
+      throw new HttpError(400, '文件不是有效的 .glb 二进制 3D 模型（缺少 glTF 文件头）');
+    }
+    fs.mkdirSync(path.dirname(customCatModelPath), { recursive: true });
+    const tempPath = `${customCatModelPath}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tempPath, buf);
+    fs.renameSync(tempPath, customCatModelPath);
+    res.json(readCustomCatModelStatus());
+  });
+
+  app.delete('/api/admin/custom-cat-model', (_req: Request, res: Response) => {
+    try {
+      if (fs.existsSync(customCatModelPath)) fs.unlinkSync(customCatModelPath);
+    } catch {
+      /* 文件已不存在或暂时被占用时仍返回当前状态 */
+    }
+    res.json(readCustomCatModelStatus());
   });
 
   /* ------------------------------- 404 / 错误 --------------------------- */

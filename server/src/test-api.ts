@@ -955,6 +955,85 @@ async function main(): Promise<void> {
     assert.equal(status, 400);
   });
 
+  /* ---------------------- 自定义小狸 3D GLB 模型 ---------------------- */
+
+  interface CustomCatModelStatus {
+    exists: boolean;
+    sizeBytes: number;
+    updatedAt: string | null;
+  }
+
+  await check('自定义小狸模型初始不存在，GET /api/custom-model/tabby_cat.glb 返回 404', async () => {
+    const status = await get<CustomCatModelStatus>('/api/admin/custom-cat-model');
+    assert.equal(status.status, 200);
+    assert.equal(status.data.exists, false);
+    assert.equal(status.data.sizeBytes, 0);
+    assert.equal(status.data.updatedAt, null);
+
+    const missing = await get<{ error: string }>('/api/custom-model/tabby_cat.glb');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.data.error, 'not_found');
+  });
+
+  await check('POST /api/admin/custom-cat-model 非法 glTF 文件头返回 400', async () => {
+    const bogus = Buffer.from('this-is-not-a-glb-file-at-all', 'utf8');
+    const { status, data } = await post<{ message?: string }>('/api/admin/custom-cat-model', {
+      dataBase64: bogus.toString('base64'),
+      filename: 'bad.glb',
+    });
+    assert.equal(status, 400);
+    assert.ok(
+      data.message?.includes('缺少 glTF 文件头'),
+      `错误提示应说明缺少 glTF 文件头: ${data.message}`,
+    );
+
+    const stillMissing = await get<CustomCatModelStatus>('/api/admin/custom-cat-model');
+    assert.equal(stillMissing.data.exists, false);
+  });
+
+  let uploadedGlbBytes: Buffer | null = null;
+
+  await check('POST /api/admin/custom-cat-model 上传合法 glb，GET /api/custom-model/tabby_cat.glb 返回二进制', async () => {
+    // 构造一个最小合法 glb：12 字节文件头 + 一段 JSON chunk 内容
+    const header = Buffer.from([
+      0x67, 0x6c, 0x54, 0x46, // 'glTF'
+      0x02, 0x00, 0x00, 0x00, // version 2
+      0x1c, 0x00, 0x00, 0x00, // total length
+    ]);
+    const chunk = Buffer.from('{"asset":{"version":"2.0"}}', 'utf8');
+    const glbBytes = Buffer.concat([header, chunk]);
+    uploadedGlbBytes = glbBytes;
+
+    const upload = await post<CustomCatModelStatus>('/api/admin/custom-cat-model', {
+      dataBase64: glbBytes.toString('base64'),
+      filename: 'tabby_cat_hd.glb',
+    });
+    assert.equal(upload.status, 200);
+    assert.equal(upload.data.exists, true);
+    assert.equal(upload.data.sizeBytes, glbBytes.length);
+    assert.ok(upload.data.updatedAt && !Number.isNaN(Date.parse(upload.data.updatedAt)));
+
+    const response = await fetch(`${base}/api/custom-model/tabby_cat.glb`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'model/gltf-binary');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const served = Buffer.from(await response.arrayBuffer());
+    assert.deepEqual(served, glbBytes);
+  });
+
+  await check('DELETE /api/admin/custom-cat-model 清理模型并恢复 404', async () => {
+    const { status, data } = await del<CustomCatModelStatus>('/api/admin/custom-cat-model');
+    assert.equal(status, 200);
+    assert.equal(data.exists, false);
+    assert.equal(data.sizeBytes, 0);
+    assert.equal(data.updatedAt, null);
+    assert.ok(uploadedGlbBytes && uploadedGlbBytes.length > 12);
+
+    const missing = await get<{ error: string }>('/api/custom-model/tabby_cat.glb');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.data.error, 'not_found');
+  });
+
   /* ---------------------------- 题源删除 ------------------------------ */
 
   await check('DELETE /api/admin/sources/:id 删除自定义题源', async () => {

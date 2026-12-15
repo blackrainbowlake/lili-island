@@ -146,6 +146,12 @@ export interface TtsSpeakRequest {
   lang: 'zh-CN' | 'en-US';
 }
 
+export interface CustomCatModelStatus {
+  exists: boolean;
+  sizeBytes: number;
+  updatedAt: string | null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Child game endpoints                                                */
 /* ------------------------------------------------------------------ */
@@ -305,6 +311,21 @@ export const adminApi = {
       `/api/admin/sources/${encodeURIComponent(sourceId)}/sync-external`,
       'POST',
     );
+  },
+
+  getCustomCatModel(): Promise<CustomCatModelStatus> {
+    return get<CustomCatModelStatus>('/api/admin/custom-cat-model');
+  },
+
+  uploadCustomCatModel(dataBase64: string, filename?: string): Promise<CustomCatModelStatus> {
+    return send<CustomCatModelStatus>('/api/admin/custom-cat-model', 'POST', {
+      dataBase64,
+      ...(filename ? { filename } : {}),
+    });
+  },
+
+  deleteCustomCatModel(): Promise<CustomCatModelStatus> {
+    return send<CustomCatModelStatus>('/api/admin/custom-cat-model', 'DELETE');
   },
 };
 

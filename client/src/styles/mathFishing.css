@@ -1,0 +1,1099 @@
+/* ================================================================== */
+/* 数学海边码头 · 3D 钓鱼挑战场景                                       */
+/* ================================================================== */
+
+.mf-root {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: linear-gradient(180deg, #6ec9f7 0%, #a9e3ff 55%, #d6f2ff 100%);
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-round, "Nunito", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+
+.mf-canvas-mount {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.mf-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+
+/* ================================================================== */
+/* Floating answer pills anchored on each swimming 3D fish             */
+/* ================================================================== */
+
+.mf-fish-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mf-fish-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 78px;
+  min-height: 54px;
+  padding: 8px 18px 9px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #fff7e6 100%);
+  box-shadow:
+    0 6px 0 rgba(28, 82, 118, 0.22),
+    0 12px 24px rgba(22, 66, 100, 0.28);
+  font-size: clamp(20px, 2.6vw, 27px);
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #26445c;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  will-change: transform;
+  white-space: nowrap;
+}
+
+.mf-fish-pill::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 14px;
+  height: 14px;
+  background: #fff9ec;
+  border-right: 3px solid #ffffff;
+  border-bottom: 3px solid #ffffff;
+  border-bottom-right-radius: 4px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.mf-fish-pill:hover {
+  filter: brightness(1.04);
+  box-shadow:
+    0 6px 0 rgba(28, 82, 118, 0.22),
+    0 14px 28px rgba(22, 66, 100, 0.34);
+}
+
+.mf-fish-pill:active {
+  transform: translateY(2px) scale(0.97);
+}
+
+.mf-fish-pill-label {
+  line-height: 1.1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.mf-fish-pill-sub {
+  font-size: 11px;
+  font-weight: 800;
+  color: #5d768c;
+  line-height: 1.2;
+}
+
+.mf-fish-pill-0 {
+  border-color: #ffd7c2;
+  background: linear-gradient(180deg, #ffffff 0%, #fff1e6 100%);
+  color: #b4541f;
+}
+
+.mf-fish-pill-0::after {
+  background: #fff1e6;
+  border-color: #ffd7c2;
+}
+
+.mf-fish-pill-1 {
+  border-color: #ffe6a0;
+  background: linear-gradient(180deg, #ffffff 0%, #fff8dc 100%);
+  color: #996406;
+}
+
+.mf-fish-pill-1::after {
+  background: #fff8dc;
+  border-color: #ffe6a0;
+}
+
+.mf-fish-pill-2 {
+  border-color: #9de9e4;
+  background: linear-gradient(180deg, #ffffff 0%, #e7fbfa 100%);
+  color: #14716d;
+}
+
+.mf-fish-pill-2::after {
+  background: #e7fbfa;
+  border-color: #9de9e4;
+}
+
+.mf-fish-pill-3 {
+  border-color: #e4c6f8;
+  background: linear-gradient(180deg, #ffffff 0%, #f7ecff 100%);
+  color: #7a45b3;
+}
+
+.mf-fish-pill-3::after {
+  background: #f7ecff;
+  border-color: #e4c6f8;
+}
+
+.mf-fish-pill.is-gone {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.mf-fish-pill.is-casting {
+  animation: mfPillPulse 0.5s ease-in-out infinite;
+}
+
+/* ================================================================== */
+/* Xiao Li encouragement bubble projected above the cat                */
+/* ================================================================== */
+
+.mf-cat-bubble {
+  position: fixed;
+  top: auto;
+  bottom: 20px;
+  left: 20px;
+  z-index: 12;
+  max-width: min(280px, 48vw);
+  transform: none !important;
+  padding: 7px 13px;
+  border-radius: 16px 16px 16px 6px;
+  border: 2px solid #ffffff;
+  background: rgba(255, 253, 247, 0.96);
+  box-shadow: 0 8px 18px rgba(30, 80, 116, 0.24);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.45;
+  color: #3a5068;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  will-change: transform;
+}
+
+.mf-cat-bubble-name {
+  display: block;
+  margin-bottom: 1px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #e2647c;
+  letter-spacing: 0.4px;
+}
+
+/* ================================================================== */
+/* Top bar + question dock overlay                                     */
+/* ================================================================== */
+
+.mf-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) clamp(10px, 2vw, 22px)
+    max(12px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.mf-topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
+.mf-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #fff8ec 100%);
+  box-shadow: 0 6px 16px rgba(28, 78, 112, 0.22);
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #2f4a63;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.mf-back-btn:hover {
+  filter: brightness(1.03);
+}
+
+.mf-back-btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.mf-title-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 4px 16px 4px 8px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 247, 230, 0.97) 100%);
+  box-shadow: 0 6px 16px rgba(28, 78, 112, 0.2);
+  font-size: 14px;
+  font-weight: 900;
+  color: #1f5c90;
+  white-space: nowrap;
+}
+
+.mf-title-emoji {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #e2f4ff;
+  font-size: 16px;
+}
+
+.mf-review-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff3d6;
+  border: 1.5px solid #ffdf9e;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #9a6a10;
+}
+
+.mf-top-stats {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mf-progress-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 16px rgba(28, 78, 112, 0.18);
+  font-size: 12px;
+  font-weight: 800;
+  color: #3f5a73;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mf-progress-track {
+  position: relative;
+  width: 72px;
+  height: 8px;
+  border-radius: 999px;
+  background: #e8f2f8;
+  overflow: hidden;
+}
+
+.mf-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #56c8f0 0%, #4ec9a5 60%, #ffd166 100%);
+  transition: width 0.4s ease;
+}
+
+.mf-progress-left {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2f4ff;
+  color: #2f7fc9;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.mf-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 16px rgba(28, 78, 112, 0.18);
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.mf-stat-chip.coins {
+  color: #9a6a10;
+}
+
+.mf-stat-chip.mistakes {
+  background: #fff5da;
+  color: #a16c0c;
+  animation: mfBadgeNudge 2.6s ease-in-out infinite;
+}
+
+/* ================================================================== */
+/* Compact floating question card                                      */
+/* ================================================================== */
+
+.mf-question-dock {
+  width: min(700px, 100%);
+  margin-top: 2px;
+  pointer-events: auto;
+  animation: mfSlideDown 0.36s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+
+.mf-question-card {
+  position: relative;
+  padding: 12px 16px 13px;
+  border-radius: 26px;
+  border: 3px solid #ffffff;
+  background:
+    radial-gradient(circle at 94% 6%, rgba(255, 255, 255, 0.72) 0 12%, transparent 13%),
+    linear-gradient(180deg, rgba(226, 244, 255, 0.97) 0%, rgba(255, 253, 247, 0.97) 76%);
+  box-shadow: 0 14px 34px rgba(24, 74, 108, 0.26);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.mf-question-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mf-kicker {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #d6ecfa;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #2f7fc9;
+}
+
+.mf-source {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8b9aab;
+}
+
+.mf-question-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.mf-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 13px;
+  border: 2px solid #ffe0a8;
+  background: #fff8e8;
+  font-size: 12px;
+  font-weight: 900;
+  color: #9a6a10;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+
+.mf-tool-btn.is-open {
+  background: linear-gradient(180deg, #fff2cf, #ffe1a1);
+  border-color: #ffcb62;
+}
+
+.mf-tool-btn:hover {
+  filter: brightness(1.03);
+}
+
+.mf-tool-btn:active {
+  transform: scale(0.95);
+}
+
+.mf-prompt {
+  margin-top: 7px;
+  font-size: clamp(19px, 2.5vw, 26px);
+  font-weight: 900;
+  line-height: 1.42;
+  letter-spacing: 0.4px;
+  color: #2f3d4f;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mf-visual-wrap {
+  margin: 10px auto 0;
+  max-width: 440px;
+  max-height: 34vh;
+  overflow-y: auto;
+  border-radius: 20px;
+  scrollbar-width: thin;
+  animation: mfFadeIn 0.22s ease;
+}
+
+.mf-answer-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.mf-answer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 54px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2.5px solid #b9e2f8;
+  background: #ffffff;
+  box-shadow: inset 0 2px 5px rgba(40, 90, 120, 0.1);
+  font-family: inherit;
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 800;
+  color: #2f3d4f;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mf-answer-input::placeholder {
+  font-size: 13px;
+  font-weight: 700;
+  color: #9fb0c0;
+}
+
+.mf-answer-input:focus {
+  border-color: #56b8ef;
+  box-shadow:
+    0 0 0 4px rgba(86, 184, 239, 0.24),
+    inset 0 2px 5px rgba(40, 90, 120, 0.08);
+}
+
+.mf-cast-btn {
+  flex: 0 0 auto;
+  min-height: 54px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #ffc95c 0%, #f5a623 100%);
+  box-shadow:
+    0 5px 0 rgba(190, 120, 10, 0.38),
+    0 10px 20px rgba(220, 160, 30, 0.32);
+  font-family: inherit;
+  font-size: clamp(15px, 1.8vw, 18px);
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #6c4400;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.mf-cast-btn:hover {
+  filter: brightness(1.04);
+}
+
+.mf-cast-btn:active {
+  transform: translateY(2px) scale(0.985);
+}
+
+.mf-cast-btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.mf-input-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  background: #fff8e3;
+  border: 2px solid #ffe3a3;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #856012;
+  animation: mfFadeIn 0.24s ease;
+}
+
+.mf-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 9px 13px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fff8e3, #fff1c9);
+  border: 2px solid #ffe3a3;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: #856012;
+  animation: mfToastIn 0.3s ease;
+}
+
+.mf-hint b {
+  font-weight: 900;
+  color: #b26a12;
+}
+
+.mf-hint-icon {
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.mf-review-banner {
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fff3d6;
+  border: 1.5px solid #ffdf9e;
+  font-size: 11px;
+  font-weight: 800;
+  color: #9a6a10;
+}
+
+/* ================================================================== */
+/* Loading / empty / limit / error states                              */
+/* ================================================================== */
+
+.mf-question-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 18px;
+  text-align: center;
+}
+
+.mf-question-loading h3 {
+  font-size: 18px;
+  font-weight: 900;
+  color: #2f3d4f;
+}
+
+.mf-loading-emoji {
+  font-size: 40px;
+  animation: mfCatBounce 1.4s ease-in-out infinite;
+}
+
+.mf-skeleton {
+  width: min(360px, 90%);
+  height: 15px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eef5fa 0%, #f8fcff 50%, #eef5fa 100%);
+  background-size: 200% 100%;
+  animation: mfShimmer 1.4s linear infinite;
+}
+
+.mf-skeleton.short {
+  width: min(220px, 60%);
+  height: 12px;
+}
+
+.mf-state-layer,
+.mf-catch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(224, 246, 255, 0.68);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: mfFadeIn 0.24s ease;
+  overflow-y: auto;
+}
+
+.mf-state-layer {
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  width: min(430px, 100%);
+  margin: auto;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: auto;
+}
+
+.mf-state-card {
+  width: 100%;
+  padding: 26px 24px 24px;
+  border-radius: 28px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #fffdf6 0%, #fff9ea 100%);
+  box-shadow: 0 22px 60px rgba(22, 58, 92, 0.3);
+  text-align: center;
+}
+
+.mf-state-emoji {
+  font-size: 58px;
+  line-height: 1;
+  filter: drop-shadow(0 10px 14px rgba(60, 100, 130, 0.18));
+}
+
+.mf-state-card h3 {
+  margin-top: 10px;
+  font-size: 22px;
+  font-weight: 900;
+  color: #2f3d4f;
+}
+
+.mf-state-card p {
+  margin-top: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: #5f7185;
+}
+
+.mf-state-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.mf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: none;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.mf-btn.primary {
+  background: linear-gradient(180deg, #ffc95c, #f5a623);
+  color: #6c4400;
+  box-shadow: 0 5px 0 rgba(190, 120, 10, 0.35), 0 10px 20px rgba(220, 160, 30, 0.28);
+}
+
+.mf-btn.soft {
+  background: #ffffff;
+  border: 2px solid #e3edf4;
+  color: #5f7185;
+  box-shadow: 0 3px 8px rgba(40, 80, 110, 0.1);
+}
+
+.mf-btn.big {
+  min-height: 52px;
+  padding: 0 26px;
+  font-size: 16px;
+}
+
+.mf-btn:hover {
+  filter: brightness(1.03);
+}
+
+.mf-btn:active {
+  transform: translateY(2px) scale(0.985);
+}
+
+/* ================================================================== */
+/* Catch celebration card                                              */
+/* ================================================================== */
+
+.mf-catch-card {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 28px 24px 22px;
+  border-radius: 28px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #fffdf6 0%, #fff9ea 100%);
+  box-shadow: 0 22px 60px rgba(22, 58, 92, 0.32);
+  text-align: center;
+  animation: mfModalPop 0.4s cubic-bezier(0.2, 1.25, 0.35, 1);
+}
+
+.mf-catch-badge {
+  width: 70px;
+  height: 70px;
+  margin: -6px auto 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff3bd, #ffd166);
+  border: 4px solid #ffffff;
+  box-shadow: 0 10px 24px rgba(220, 160, 30, 0.35);
+  font-size: 34px;
+  animation: mfCatBounce 1.8s ease-in-out infinite;
+}
+
+.mf-catch-fish {
+  position: absolute;
+  top: 20px;
+  right: 26px;
+  font-size: 26px;
+  transform: rotate(14deg);
+  animation: mfFishWiggle 1.6s ease-in-out infinite;
+}
+
+.mf-catch-card h3 {
+  font-size: 20px;
+  font-weight: 900;
+  color: #7a5a12;
+  line-height: 1.45;
+}
+
+.mf-catch-message {
+  margin-top: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #5f7185;
+}
+
+.mf-catch-explanation {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: #eefaff;
+  border: 2px solid #d3eefc;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.65;
+  color: #2c6485;
+}
+
+.mf-rewards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 13px;
+}
+
+.mf-reward {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  border: 1.5px solid #ffffff;
+  animation: mfRewardPop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+
+.mf-reward.coin {
+  background: #fff2c8;
+  border-color: #ffdf8a;
+  color: #96620a;
+  animation-delay: 0.05s;
+}
+
+.mf-reward.heart {
+  background: #ffe9f0;
+  border-color: #ffc9d8;
+  color: #b23a5b;
+  animation-delay: 0.14s;
+}
+
+.mf-reward.mood {
+  background: #e9fbf2;
+  border-color: #b8ecd6;
+  color: #1f7a5b;
+  animation-delay: 0.23s;
+}
+
+.mf-stage-note {
+  margin-top: 11px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #f6f1ff;
+  border: 1.5px solid #e2d6ff;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #7357b5;
+}
+
+.mf-catch-actions {
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+/* ================================================================== */
+/* Loading overlay for 3D assets                                       */
+/* ================================================================== */
+
+.mf-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: linear-gradient(180deg, rgba(135, 212, 250, 0.92) 0%, rgba(216, 243, 255, 0.95) 100%);
+}
+
+.mf-loading-card {
+  width: min(400px, 100%);
+  padding: 26px 24px;
+  border-radius: 30px;
+  border: 3px solid #ffffff;
+  background: rgba(255, 253, 247, 0.96);
+  box-shadow: 0 22px 60px rgba(22, 58, 92, 0.3);
+  text-align: center;
+}
+
+.mf-loading-hero {
+  font-size: 56px;
+  line-height: 1;
+  animation: mfCatBounce 1.7s ease-in-out infinite;
+}
+
+.mf-loading-card h2 {
+  margin-top: 10px;
+  font-size: 21px;
+  font-weight: 900;
+  color: #2f3d4f;
+}
+
+.mf-loading-label {
+  margin-top: 8px;
+  min-height: 20px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #5f7185;
+}
+
+.mf-loading-progress {
+  height: 14px;
+  margin-top: 14px;
+  border-radius: 999px;
+  background: #e9f4fa;
+  overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(40, 90, 120, 0.12);
+}
+
+.mf-loading-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7fd8f5 0%, #4ec9a5 55%, #ffd166 100%);
+  transition: width 0.3s ease;
+}
+
+.mf-loading-tip {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #8b9aab;
+  line-height: 1.6;
+}
+
+/* ================================================================== */
+/* Keyframes                                                           */
+/* ================================================================== */
+
+@keyframes mfFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mfSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mfModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mfToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mfCatBounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(2deg);
+  }
+}
+
+@keyframes mfShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes mfRewardPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mfBadgeNudge {
+  0%,
+  88%,
+  100% {
+    transform: rotate(0deg);
+  }
+  92% {
+    transform: rotate(-4deg) scale(1.04);
+  }
+  96% {
+    transform: rotate(4deg) scale(1.04);
+  }
+}
+
+@keyframes mfPillPulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.12);
+  }
+}
+
+@keyframes mfFishWiggle {
+  0%,
+  100% {
+    transform: rotate(14deg) translateY(0);
+  }
+  50% {
+    transform: rotate(22deg) translateY(-4px);
+  }
+}
+
+/* ================================================================== */
+/* Responsive adjustments                                              */
+/* ================================================================== */
+
+@media (max-width: 720px) {
+  .mf-title-chip {
+    font-size: 12.5px;
+    padding-right: 12px;
+  }
+
+  .mf-progress-track {
+    width: 52px;
+  }
+
+  .mf-progress-left {
+    display: none;
+  }
+
+  .mf-answer-bar {
+    flex-wrap: wrap;
+  }
+
+  .mf-answer-input {
+    flex: 1 1 100%;
+  }
+
+  .mf-cast-btn {
+    flex: 1 1 100%;
+  }
+
+  .mf-fish-pill {
+    min-width: 64px;
+    min-height: 46px;
+    padding: 6px 14px 7px;
+    font-size: 18px;
+  }
+}
+
+@media (max-height: 760px) {
+  .mf-question-card {
+    padding: 9px 14px 10px;
+  }
+
+  .mf-prompt {
+    font-size: clamp(17px, 2.2vw, 22px);
+    margin-top: 5px;
+  }
+
+  .mf-answer-input,
+  .mf-cast-btn {
+    min-height: 46px;
+  }
+}

@@ -10,6 +10,7 @@ import { api, ApiError } from './api';
 import { soundEngine } from './audio/soundEngine';
 import { PurrIslandScene } from './scene/PurrIslandScene';
 import type { ReactionKind, SceneFocus, SceneReaction } from './scene/PurrIslandScene';
+import { MathFishingScene } from './scene/MathFishingScene';
 import { KidHud, PetInteractBar } from './components/game/PetInteractBar';
 import type { PetAction } from './components/game/PetInteractBar';
 import { LearningModal } from './components/game/LearningModal';
@@ -256,6 +257,22 @@ export const App: React.FC = () => {
     );
   }
 
+  if (learning && learning.subject === 'math') {
+    return (
+      <div className="app-shell">
+        <MathFishingScene
+          mode={learning.mode}
+          pet={bootstrap.pet}
+          progress={bootstrap.dailyProgress.math}
+          sound={soundEngine}
+          onClose={closeLearning}
+          onAnswered={handleAnswered}
+          onSwitchMode={switchMode}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <PurrIslandScene
@@ -307,7 +324,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {learning && (
+      {learning && learning.subject !== 'math' && (
         <LearningModal
           subject={learning.subject}
           mode={learning.mode}

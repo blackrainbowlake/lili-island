@@ -1,27 +1,65 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Cat,
   Eye,
   EyeOff,
+  ExternalLink,
+  Gauge,
   GraduationCap,
   RefreshCw,
   Save,
   SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import type { Stage, Subject, TtsMode } from '../../../shared/types';
 import { adminApi } from '../api';
-import type { AdminSettings } from '../api';
+import type { AdminSettings, CustomCatModelStatus } from '../api';
 import { soundEngine } from '../audio/soundEngine';
 import {
   clampNumber,
   errorMessage,
+  formatDateTime,
   STAGE_DETAIL,
   STAGES,
   SUBJECT_META,
   SUBJECTS,
   type NotifyFn,
 } from './adminShared';
+
+export type RenderQualityMode = 'high' | 'eco';
+
+const QUALITY_STORAGE_KEY = 'purr_island_quality';
+const MAX_CUSTOM_GLB_BYTES = 25 * 1024 * 1024;
+
+function readQualityMode(): RenderQualityMode {
+  try {
+    return window.localStorage.getItem(QUALITY_STORAGE_KEY) === 'eco' ? 'eco' : 'high';
+  } catch {
+    return 'high';
+  }
+}
+
+function formatSizeKb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  const kb = bytes / 1024;
+  return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(kb))} KB`;
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取本地 .glb 文件失败'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export interface SettingsTabProps {
   onDataChanged: () => void;
@@ -34,6 +72,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged, notify 
   const [saving, setSaving] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [testingLang, setTestingLang] = useState<'zh-CN' | 'en-US' | null>(null);
+  const [qualityMode, setQualityMode] = useState<RenderQualityMode>(() => readQualityMode());
+  const [catModel, setCatModel] = useState<CustomCatModelStatus>({
+    exists: false,
+    sizeBytes: 0,
+    updatedAt: null,
+  });
+  const [catModelBusy, setCatModelBusy] = useState(false);
+  const [catModelError, setCatModelError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -47,9 +94,90 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged, notify 
     }
   }, [notify]);
 
+  const loadCatModelStatus = useCallback(async () => {
+    try {
+      const status = await adminApi.getCustomCatModel();
+      setCatModel(status);
+      setCatModelError('');
+    } catch (caught) {
+      setCatModelError(errorMessage(caught, '读取自定义小狸模型状态失败'));
+    }
+  }, []);
+
   useEffect(() => {
     void loadSettings();
-  }, [loadSettings]);
+    void loadCatModelStatus();
+  }, [loadSettings, loadCatModelStatus]);
+
+  const applyQualityMode = (mode: RenderQualityMode) => {
+    setQualityMode(mode);
+    try {
+      window.localStorage.setItem(QUALITY_STORAGE_KEY, mode);
+    } catch {
+      /* 浏览器禁用存储时仅本次生效 */
+    }
+    window.dispatchEvent(new CustomEvent('purr-quality-change', { detail: mode }));
+    notify(
+      mode === 'high'
+        ? '已切换到高画质柔光 Bloom + 动态微生态模式'
+        : '已切换到流畅省电模式（适合低配置设备）',
+      'success',
+    );
+  };
+
+  const handleCatModelFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      setCatModelError('请选择 .glb 格式的二进制 3D 模型文件');
+      notify('请选择 .glb 格式的二进制 3D 模型文件', 'error');
+      return;
+    }
+    if (file.size <= 12) {
+      setCatModelError('文件内容过短，不是有效的 .glb 模型');
+      notify('文件内容过短，不是有效的 .glb 模型', 'error');
+      return;
+    }
+    if (file.size > MAX_CUSTOM_GLB_BYTES) {
+      setCatModelError('模型文件超过 25MB 上限，请压缩后再上传');
+      notify('模型文件超过 25MB 上限，请压缩后再上传', 'error');
+      return;
+    }
+    setCatModelBusy(true);
+    setCatModelError('');
+    try {
+      const dataBase64 = await readFileAsBase64(file);
+      const status = await adminApi.uploadCustomCatModel(dataBase64, file.name);
+      setCatModel(status);
+      window.dispatchEvent(new CustomEvent('purr-cat-model-change'));
+      onDataChanged();
+      notify(`自定义高清小狸模型已生效（${formatSizeKb(status.sizeBytes)}）`, 'success');
+    } catch (caught) {
+      const message = errorMessage(caught, '上传自定义小狸模型失败');
+      setCatModelError(message);
+      notify(message, 'error');
+    } finally {
+      setCatModelBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleResetCatModel = async () => {
+    setCatModelBusy(true);
+    setCatModelError('');
+    try {
+      const status = await adminApi.deleteCustomCatModel();
+      setCatModel(status);
+      window.dispatchEvent(new CustomEvent('purr-cat-model-change'));
+      onDataChanged();
+      notify('已恢复内置默认小狸模型', 'success');
+    } catch (caught) {
+      const message = errorMessage(caught, '恢复默认小狸模型失败');
+      setCatModelError(message);
+      notify(message, 'error');
+    } finally {
+      setCatModelBusy(false);
+    }
+  };
 
   const updateStage = (subject: Subject, stage: Stage) => {
     setSettings((prev) =>
@@ -435,6 +563,146 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged, notify 
               </div>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* 4. 3D 画面质感与高清小狸模型替换 */}
+      <section className="pa-section">
+        <div className="pa-section-head">
+          <div>
+            <h3 className="pa-section-title">3D 画面质感与高清小狸模型替换（100% 免费方案）</h3>
+            <p className="pa-section-sub">
+              实时调节渲染画质模式，或上传免费图生 3D 得到的高清 .glb 小狸模型，一键替换内置柔化版
+            </p>
+          </div>
+          <div className="pa-section-aside">
+            <button
+              type="button"
+              className="pa-btn pa-btn--ghost pa-btn--sm"
+              disabled={catModelBusy}
+              onClick={() => void loadCatModelStatus()}
+            >
+              <RefreshCw size={13} /> 刷新模型状态
+            </button>
+          </div>
+        </div>
+
+        <div className="pa-card">
+          <div className="pa-card-head" style={{ marginBottom: 10 }}>
+            <div>
+              <h4 className="pa-card-title">
+                <Gauge size={15} /> 渲染画质模式切换
+              </h4>
+              <p className="pa-card-sub">
+                高画质模式开启柔光 Bloom 与动态微生态；流畅省电模式关闭高耗能特效，适合低配平板
+              </p>
+            </div>
+            <span
+              className={`pa-badge ${
+                qualityMode === 'high' ? 'pa-badge--indigo' : 'pa-badge--teal'
+              }`}
+            >
+              {qualityMode === 'high' ? '高画质柔光 Bloom' : '流畅省电模式'}
+            </span>
+          </div>
+
+          <div className="pa-seg" style={{ margin: 0 }}>
+            {(
+              [
+                { id: 'high', label: '高画质模式（柔光 Bloom + 动态微生态）' },
+                { id: 'eco', label: '流畅省电模式（轻量渲染）' },
+              ] as Array<{ id: RenderQualityMode; label: string }>
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`pa-seg-btn ${qualityMode === item.id ? 'is-active' : ''}`}
+                onClick={() => applyQualityMode(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="pa-card" style={{ marginTop: 12 }}>
+          <div className="pa-card-head" style={{ marginBottom: 10 }}>
+            <div>
+              <h4 className="pa-card-title">
+                <Cat size={15} /> 自定义 3D 小狸 .glb 模型管理
+              </h4>
+              <p className="pa-card-sub">
+                {catModel.exists
+                  ? `当前使用：自定义高清 .glb 模型（${formatSizeKb(catModel.sizeBytes)}）`
+                  : '当前使用：内置柔化版小狸'}
+                {catModel.exists && catModel.updatedAt
+                  ? ` · 更新于 ${formatDateTime(catModel.updatedAt)}`
+                  : ''}
+              </p>
+            </div>
+            <span
+              className={`pa-badge ${catModel.exists ? 'pa-badge--ok' : 'pa-badge--slate'}`}
+            >
+              {catModel.exists ? '自定义模型生效中' : '内置柔化版'}
+            </span>
+          </div>
+
+          {catModelError && (
+            <div className="pa-note pa-note--error" style={{ marginBottom: 12 }}>
+              <span>{catModelError}</span>
+            </div>
+          )}
+
+          <div className="pa-inline" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".glb"
+              style={{ display: 'none' }}
+              onChange={(e) => void handleCatModelFile(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              className="pa-btn pa-btn--primary"
+              disabled={catModelBusy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} /> {catModelBusy ? '正在处理模型…' : '上传 .glb 高清小狸模型'}
+            </button>
+            <button
+              type="button"
+              className="pa-btn pa-btn--danger"
+              disabled={catModelBusy || !catModel.exists}
+              onClick={() => void handleResetCatModel()}
+            >
+              <Trash2 size={14} /> 恢复内置默认小狸
+            </button>
+            <span className="pa-badge pa-badge--slate">支持 .glb · 最大 25MB</span>
+          </div>
+
+          <div className="pa-note" style={{ marginTop: 12, flexDirection: 'column', gap: 6 }}>
+            <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={14} /> 3 步免费自制高清小狸 3D 模型（100% 免费方案）
+            </strong>
+            <span>
+              1. 打开电脑里的 <strong>assets_preview/cat_concept_*.png</strong> 概念图，或任意一张小狸参考图；
+            </span>
+            <span>
+              2. 访问免费 <strong>腾讯混元 3D</strong>（
+              <a
+                href="https://3d.hunyuan.tencent.com"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--pa-indigo)', fontWeight: 650 }}
+              >
+                https://3d.hunyuan.tencent.com <ExternalLink size={11} style={{ verticalAlign: -1 }} />
+              </a>
+              ），选择「图生 3D」并开启「自动绑骨」；
+            </span>
+            <span>
+              3. 导出 <strong>.glb</strong> 文件后回到这里点击「上传 .glb 高清小狸模型」，即可一键换装！
+            </span>
+          </div>
         </div>
       </section>
 

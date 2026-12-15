@@ -3,7 +3,23 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { AccessoryId, DecorId, PetState } from '../../../shared/types';
+import {
+  enhanceModelMaterials,
+  setupStorybookEnvironment,
+} from './stylizeMaterials';
+import { createIslandWater } from './islandWater';
+import {
+  createAmbientPetals,
+  createChimneySmoke,
+  createContactShadow,
+  createPawPrintManager,
+  createSwayingGrass,
+} from './islandAtmosphere';
 
 export type SceneFocus = 'overview' | 'cat' | 'math' | 'chinese' | 'english';
 export type ReactionKind = 'pet' | 'feed' | 'feather_wand' | 'yarn_ball' | 'celebrate';
@@ -26,6 +42,7 @@ interface PurrIslandSceneProps {
 
 const MODELS = {
   cat: '/models/tabby_cat.glb',
+  kid: '/models/kid_avatar.glb',
   island: '/models/purr_island.glb',
   dock: '/models/dock_math.glb',
   fish: '/models/fish.glb',
@@ -35,6 +52,8 @@ const MODELS = {
   decor_umbrella: '/models/decor_umbrella.glb',
   decor_lantern: '/models/decor_lantern.glb',
   decor_bowl: '/models/decor_bowl.glb',
+  tree: '/models/cc0/tree_storybook.glb',
+  bush: '/models/cc0/bush_flower.glb',
 } as const;
 
 const TOTAL_MODELS = Object.keys(MODELS).length;
@@ -42,6 +61,7 @@ const TOTAL_MODELS = Object.keys(MODELS).length;
 const LOADING_LABELS: Record<keyof typeof MODELS, string> = {
   island: '正在铺好软软的青草地…',
   cat: '小狸正伸着懒腰跑过来…',
+  kid: '小朋友正蹦蹦跳跳跑过来…',
   dock: '搭起数学钓鱼小木桥…',
   fish: '把彩色小鱼放进海里…',
   garden: '种下语文识字花田…',
@@ -50,7 +70,59 @@ const LOADING_LABELS: Record<keyof typeof MODELS, string> = {
   decor_umbrella: '撑开太阳伞…',
   decor_lantern: '挂上路灯…',
   decor_bowl: '摆好猫碗…',
+  tree: '种下童话小树…',
+  bush: '布置开花灌木…',
 };
+
+type QualityMode = 'high' | 'eco';
+
+function readQualityMode(): QualityMode {
+  try {
+    return window.localStorage.getItem('purr_island_quality') === 'eco' ? 'eco' : 'high';
+  } catch {
+    return 'high';
+  }
+}
+
+function isWalkablePoint(x: number, z: number): boolean {
+  if (Math.hypot(x, z) >= 5.3) return false;
+  // Cottage hill (north side) is not walkable.
+  if (z < -1.1) return false;
+  // Keep out of the dock, garden and harbor landmark footprints.
+  if (Math.hypot(x + 5.2, z - 1.5) < 1.5) return false;
+  if (Math.hypot(x - 3.6, z + 0.9) < 1.55) return false;
+  if (Math.hypot(x - 4.1, z - 2.7) < 1.6) return false;
+  return true;
+}
+
+const TREE_PLACEMENTS: Array<{
+  position: [number, number, number];
+  scale: number;
+  rotationY: number;
+}> = [
+  { position: [-3.6, 0.72, -2.5], scale: 1.08, rotationY: 0.4 },
+  { position: [-2.5, 0.72, -4.3], scale: 1.02, rotationY: 1.7 },
+  { position: [2.6, 0.72, -4.2], scale: 1.16, rotationY: 2.5 },
+  { position: [4.7, 0.72, -3.2], scale: 0.95, rotationY: 0.9 },
+  { position: [-4.6, 0.72, -0.6], scale: 1.22, rotationY: 3.4 },
+  { position: [1.5, 0.72, -5.2], scale: 1.12, rotationY: 4.6 },
+];
+
+const BUSH_PLACEMENTS: Array<{
+  position: [number, number, number];
+  scale: number;
+  rotationY: number;
+}> = [
+  { position: [-1.9, 1.32, -2.2], scale: 1.0, rotationY: 0.3 },
+  { position: [1.9, 1.32, -2.2], scale: 1.06, rotationY: 1.4 },
+  { position: [-3.5, 0.73, -0.9], scale: 0.95, rotationY: 2.2 },
+  { position: [2.5, 0.73, 0.4], scale: 1.08, rotationY: 0.8 },
+  { position: [-2.9, 0.73, 1.1], scale: 1.0, rotationY: 3.0 },
+  { position: [1.2, 0.73, -0.2], scale: 0.92, rotationY: 4.1 },
+  { position: [-0.9, 0.73, 2.8], scale: 1.02, rotationY: 5.2 },
+];
+
+type CatClipKey = 'idle' | 'walk' | 'jump';
 
 const DECOR_PLACEMENT: Record<
   DecorId,
@@ -118,7 +190,14 @@ const REACTION_DURATION: Record<ReactionKind, number> = {
   celebrate: 1.8,
 };
 
-const CAT_BASE = { x: 0, y: 0.75, z: 1.35, scale: 1.05 };
+const CAT_BASE = { x: -0.55, y: 0.75, z: 1.45, scale: 1.05 };
+const KID_BASE = { x: 0.58, y: 0.75, z: 1.35, scale: 0.95 };
+const KID_WALK_SPEED = 2.55;
+const CAT_FOLLOW_SPEED = 2.45;
+const CAT_FOLLOW_START_DIST = 1.55;
+const CAT_FOLLOW_STOP_DIST = 1.32;
+const CAT_FOLLOW_BEHIND = 1.18;
+const CAT_FOLLOW_SIDE = -0.62;
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -136,6 +215,10 @@ function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function makeSkyTexture(): THREE.CanvasTexture {
@@ -253,7 +336,7 @@ function enableShadows(root: THREE.Object3D): void {
  */
 function createPivot(
   object: THREE.Object3D,
-  anchor: 'center' | 'tail' | 'hinge',
+  anchor: 'center' | 'tail' | 'hinge' | 'top' | 'base',
 ): THREE.Group | null {
   const parent = object.parent;
   if (!parent) return null;
@@ -268,6 +351,12 @@ function createPivot(
     point = new THREE.Vector3(center.x, box.min.y, box.max.z);
   } else if (anchor === 'hinge') {
     point = new THREE.Vector3(center.x, box.min.y, box.min.z);
+  } else if (anchor === 'top') {
+    // Shoulder / hip pivot at the top-center so limbs swing and never detach.
+    point = new THREE.Vector3(center.x, box.max.y, center.z);
+  } else if (anchor === 'base') {
+    // Neck pivot at the bottom-center of the head.
+    point = new THREE.Vector3(center.x, box.min.y, center.z);
   }
 
   const pivot = new THREE.Group();
@@ -310,6 +399,17 @@ interface CatRig {
   tail: THREE.Group | null;
   earL: THREE.Group | null;
   earR: THREE.Group | null;
+}
+
+interface KidRig {
+  root: THREE.Group;
+  model: THREE.Object3D;
+  head: THREE.Group | null;
+  headBaseY: number;
+  armL: THREE.Group | null;
+  armR: THREE.Group | null;
+  legL: THREE.Group | null;
+  legR: THREE.Group | null;
 }
 
 interface Particle {
@@ -401,7 +501,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 0.92;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.className = 'island-canvas';
     mount.appendChild(renderer.domElement);
@@ -409,21 +509,22 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     let size = setSize();
 
     const scene = new THREE.Scene();
+    const storybookEnv = setupStorybookEnvironment(renderer, scene);
     const skyTexture = makeSkyTexture();
     scene.background = skyTexture;
-    scene.fog = new THREE.Fog(0xd9f3ff, 36, 90);
+    scene.fog = new THREE.FogExp2(0xcdeeff, 0.0042);
 
     const camera = new THREE.PerspectiveCamera(42, size.width / size.height, 0.1, 220);
     camera.position.set(...FOCUS_PRESETS.overview.position);
 
     /* Lights ------------------------------------------------------- */
-    const hemisphere = new THREE.HemisphereLight(0xe8f8ff, 0xa5d6a0, 1.15);
+    const hemisphere = new THREE.HemisphereLight(0xdaf4ff, 0x6ea85e, 0.65);
     scene.add(hemisphere);
 
-    const ambient = new THREE.AmbientLight(0xfff6e5, 0.32);
+    const ambient = new THREE.AmbientLight(0xfff5e4, 0.14);
     scene.add(ambient);
 
-    const sun = new THREE.DirectionalLight(0xfff3d6, 2.15);
+    const sun = new THREE.DirectionalLight(0xfff0cc, 1.55);
     sun.position.set(13, 20, 11);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -453,23 +554,28 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     sunSprite.scale.setScalar(30);
     scene.add(sunSprite);
 
-    /* Ocean -------------------------------------------------------- */
-    const waterGeometry = new THREE.PlaneGeometry(96, 96, 56, 56);
-    waterGeometry.rotateX(-Math.PI / 2);
-    const waterBase = Float32Array.from(
-      waterGeometry.getAttribute('position').array as Float32Array,
-    );
-    const waterMaterial = new THREE.MeshStandardMaterial({
-      color: 0x39c6dd,
-      roughness: 0.18,
-      metalness: 0.22,
-      transparent: true,
-      opacity: 0.8,
-    });
-    const water = new THREE.Mesh(waterGeometry, waterMaterial);
-    water.position.y = -0.02;
-    water.receiveShadow = false;
-    scene.add(water);
+    /* Ocean & living atmosphere ------------------------------------ */
+    const islandWater = createIslandWater(6.45);
+    scene.add(islandWater.mesh);
+
+    const chimneySmoke = createChimneySmoke(new THREE.Vector3(0.95, 4.25, -3.75));
+    scene.add(chimneySmoke.group);
+
+    const ambientPetals = createAmbientPetals(36);
+    scene.add(ambientPetals.group);
+
+    const swayingGrass = createSwayingGrass(75);
+    scene.add(swayingGrass.mesh);
+
+    const pawPrints = createPawPrintManager(scene);
+
+    const contactShadow = createContactShadow(0.62);
+    contactShadow.position.set(CAT_BASE.x, CAT_BASE.y + 0.018, CAT_BASE.z);
+    scene.add(contactShadow);
+
+    const kidContactShadow = createContactShadow(0.55);
+    kidContactShadow.position.set(KID_BASE.x, KID_BASE.y + 0.018, KID_BASE.z);
+    scene.add(kidContactShadow);
 
     const seabed = new THREE.Mesh(
       new THREE.CircleGeometry(46, 48),
@@ -515,6 +621,37 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       scene.add(group);
       clouds.push({ group, speed: config.speed });
     });
+
+    /* Post-processing & quality mode ------------------------------- */
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(size.width, size.height),
+      0.18,
+      0.45,
+      1.02,
+    );
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+    composer.setSize(size.width, size.height);
+
+    let qualityMode: QualityMode = readQualityMode();
+    const applyQualityMode = (mode: QualityMode): void => {
+      qualityMode = mode;
+      const high = mode === 'high';
+      ambientPetals.group.visible = high;
+      swayingGrass.mesh.visible = high;
+      chimneySmoke.group.visible = true;
+      bloomPass.enabled = high;
+    };
+    const onQualityChange = (event: Event): void => {
+      const detail = (event as CustomEvent<QualityMode>).detail;
+      applyQualityMode(detail === 'eco' ? 'eco' : 'high');
+    };
+    window.addEventListener('purr-quality-change', onQualityChange);
+    applyQualityMode(qualityMode);
 
     /* Controls ----------------------------------------------------- */
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -590,9 +727,33 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     let chestTarget = 0;
 
     const fishOrbiters: FishOrbiter[] = [];
+    const swayingTrees: Array<{ group: THREE.Object3D; phase: number }> = [];
 
-    const catBasePosition = new THREE.Vector3(CAT_BASE.x, CAT_BASE.y, CAT_BASE.z);
-    const catBaseRotationY = 0;
+    let catRoot: THREE.Object3D | null = null;
+    let catMixer: THREE.AnimationMixer | null = null;
+    let catIdleAction: THREE.AnimationAction | null = null;
+    let catWalkAction: THREE.AnimationAction | null = null;
+    let catJumpAction: THREE.AnimationAction | null = null;
+    let activeCatAction: THREE.AnimationAction | null = null;
+    let activeCatKey: CatClipKey | null = null;
+    let catLoadToken = 0;
+    let catFollowing = false;
+    let catFollowSpeed = 0;
+
+    const catPosition = new THREE.Vector3(CAT_BASE.x, CAT_BASE.y, CAT_BASE.z);
+    let catHeading = 0;
+    let walkBlend = 0;
+    let walkCycle = 0;
+    let pawAccum = 0;
+    let nextPawIsLeft = true;
+
+    let kidRig: KidRig | null = null;
+    const kidPosition = new THREE.Vector3(KID_BASE.x, KID_BASE.y, KID_BASE.z);
+    let kidHeading = 0;
+    let kidWalkTarget: THREE.Vector3 | null = null;
+    let kidWalkBlend = 0;
+    let kidWalkCycle = 0;
+    let kidHeadYaw = 0;
 
     let reactionKind: ReactionKind | null = null;
     let reactionStart = -10;
@@ -602,7 +763,11 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     const particles: Particle[] = [];
 
     const spawnBurst = (kind: 'heart' | 'star', count = 11): void => {
-      const origin = new THREE.Vector3(0, CAT_BASE.y + 1.45, CAT_BASE.z + 0.2);
+      const origin = new THREE.Vector3(
+        catPosition.x,
+        catPosition.y + 1.45,
+        catPosition.z + 0.2,
+      );
       for (let i = 0; i < count; i += 1) {
         const material = new THREE.SpriteMaterial({
           map: kind === 'heart' ? heartTexture : starTexture,
@@ -664,13 +829,40 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     const raycaster = new THREE.Raycaster();
     const pickables: THREE.Object3D[] = [];
     const landmarkLookup = new Map<THREE.Object3D, SceneFocus>();
+    const walkableMeshes: THREE.Object3D[] = [];
     const pointerDown = { x: 0, y: 0 };
+
+    let catPickableRoot: THREE.Object3D | null = null;
+    const catPickableMeshes = new Set<THREE.Object3D>();
 
     const registerLandmark = (root: THREE.Object3D, key: SceneFocus): void => {
       root.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) landmarkLookup.set(child, key);
       });
+      pickables.push(root);
+    };
+
+    const unregisterCatLandmark = (): void => {
+      catPickableMeshes.forEach((mesh) => landmarkLookup.delete(mesh));
+      catPickableMeshes.clear();
+      if (catPickableRoot) {
+        const index = pickables.indexOf(catPickableRoot);
+        if (index >= 0) pickables.splice(index, 1);
+        catPickableRoot = null;
+      }
+    };
+
+    const registerCatLandmark = (root: THREE.Object3D): void => {
+      unregisterCatLandmark();
+      root.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          landmarkLookup.set(child, 'cat');
+          catPickableMeshes.add(child);
+        }
+      });
+      catPickableRoot = root;
       pickables.push(root);
     };
 
@@ -690,12 +882,22 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       );
       raycaster.setFromCamera(ndc, camera);
       const hits = raycaster.intersectObjects(pickables, true);
+      let hitLandmark = false;
       for (const hit of hits) {
         const landmark = landmarkLookup.get(hit.object);
         if (landmark) {
           clickRef.current(landmark);
+          hitLandmark = true;
           break;
         }
+      }
+      if (hitLandmark || walkableMeshes.length === 0) return;
+
+      const walkHits = raycaster.intersectObjects(walkableMeshes, false);
+      const walkHit = walkHits[0];
+      if (!walkHit) return;
+      if (isWalkablePoint(walkHit.point.x, walkHit.point.z)) {
+        kidWalkTarget = new THREE.Vector3(walkHit.point.x, walkHit.point.y, walkHit.point.z);
       }
     };
 
@@ -707,6 +909,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       size = setSize();
       camera.aspect = size.width / size.height;
       camera.updateProjectionMatrix();
+      composer.setSize(size.width, size.height);
     });
     resizeObserver.observe(mount);
 
@@ -756,11 +959,243 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       }
     };
 
+    /* Cat model loading (custom GLB + rig/mixer support) ------------ */
+    const fadeToCatAction = (key: CatClipKey, action: THREE.AnimationAction | null): void => {
+      if (!action) return;
+      if (activeCatKey === key && activeCatAction === action) return;
+      const previous = activeCatAction;
+      action.reset();
+      action.setEffectiveWeight(1);
+      action.fadeIn(0.18).play();
+      if (previous && previous !== action) previous.fadeOut(0.18);
+      activeCatAction = action;
+      activeCatKey = key;
+    };
+
+    const disposeCatObject = (root: THREE.Object3D): void => {
+      root.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        materials.forEach((material) => material.dispose());
+      });
+    };
+
+    const mountCat = (gltf: GLTF | null): void => {
+      if (!gltf) return;
+      const modelScene = gltf.scene;
+
+      // Cleanly remove the previous Xiao Li and unregister her old pickables.
+      if (catRoot) {
+        scene.remove(catRoot);
+        disposeCatObject(catRoot);
+        catRoot = null;
+      }
+      unregisterCatLandmark();
+      if (catMixer) {
+        catMixer.stopAllAction();
+        catMixer = null;
+      }
+      catRig = null;
+      catIdleAction = null;
+      catWalkAction = null;
+      catJumpAction = null;
+      activeCatAction = null;
+      activeCatKey = null;
+      (Object.keys(accessoryNodes) as Array<'acc_scarf' | 'acc_bow' | 'acc_hat'>).forEach(
+        (key) => {
+          delete accessoryNodes[key];
+        },
+      );
+
+      const hasScultaRig = Boolean(
+        modelScene.getObjectByName('cat_body') ||
+          modelScene.getObjectByName('cat_head') ||
+          modelScene.getObjectByName('cat_tail'),
+      );
+
+      modelScene.position.set(0, 0, 0);
+      modelScene.rotation.set(0, 0, 0);
+      modelScene.scale.setScalar(1);
+      modelScene.updateMatrixWorld(true);
+
+      if (hasScultaRig) {
+        modelScene.scale.setScalar(CAT_BASE.scale);
+      } else {
+        // Auto-fit arbitrary custom GLBs: ~1.28m tall, paws resting on y = 0.
+        const box = new THREE.Box3().setFromObject(modelScene);
+        if (!box.isEmpty()) {
+          const boxSize = box.getSize(new THREE.Vector3());
+          const fitScale = boxSize.y > 1e-4 ? 1.28 / boxSize.y : 1;
+          const center = box.getCenter(new THREE.Vector3());
+          modelScene.scale.setScalar(fitScale);
+          modelScene.position.set(
+            -center.x * fitScale,
+            -box.min.y * fitScale,
+            -center.z * fitScale,
+          );
+        }
+      }
+
+      enableShadows(modelScene);
+      enhanceModelMaterials(modelScene, 'cat');
+
+      const wrapper = new THREE.Group();
+      wrapper.name = 'cat_root';
+      wrapper.position.copy(catPosition);
+      wrapper.rotation.y = catHeading;
+      wrapper.add(modelScene);
+      scene.add(wrapper);
+      catRoot = wrapper;
+      scene.updateMatrixWorld(true);
+
+      accessoryNodes.acc_scarf = modelScene.getObjectByName('acc_scarf') ?? undefined;
+      accessoryNodes.acc_bow = modelScene.getObjectByName('acc_bow') ?? undefined;
+      accessoryNodes.acc_hat = modelScene.getObjectByName('acc_hat') ?? undefined;
+
+      const bodyNode = modelScene.getObjectByName('cat_body') ?? null;
+      const headNode = modelScene.getObjectByName('cat_head') ?? null;
+      const tailNode = modelScene.getObjectByName('cat_tail') ?? null;
+      const earLNode = modelScene.getObjectByName('ear_l') ?? null;
+      const earRNode = modelScene.getObjectByName('ear_r') ?? null;
+
+      const bodyPivot = bodyNode ? createPivot(bodyNode, 'center') : null;
+      catRig = {
+        root: wrapper,
+        body: bodyPivot,
+        bodyBaseY: bodyPivot ? bodyPivot.position.y : 0,
+        head: headNode ? createPivot(headNode, 'center') : null,
+        tail: tailNode ? createPivot(tailNode, 'tail') : null,
+        earL: earLNode ? createPivot(earLNode, 'center') : null,
+        earR: earRNode ? createPivot(earRNode, 'center') : null,
+      };
+
+      // Auto-rig: AnimationMixer with smart clip lookup when clips exist.
+      if (gltf.animations.length > 0) {
+        catMixer = new THREE.AnimationMixer(modelScene);
+        const pickClip = (pattern: RegExp): THREE.AnimationClip | null =>
+          gltf.animations.find((clip) => pattern.test(clip.name.toLowerCase())) ?? null;
+        const idleClip = pickClip(/idle|breathe|stand/) ?? gltf.animations[0] ?? null;
+        const walkClip = pickClip(/walk|run|trot|move/) ?? null;
+        const jumpClip = pickClip(/jump|happy|play|hop|celebrate/) ?? null;
+
+        if (idleClip) {
+          catIdleAction = catMixer.clipAction(idleClip);
+          catIdleAction.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        if (walkClip) {
+          catWalkAction = catMixer.clipAction(walkClip);
+          catWalkAction.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        if (jumpClip) {
+          catJumpAction = catMixer.clipAction(jumpClip);
+          catJumpAction.setLoop(THREE.LoopOnce, 1);
+          catJumpAction.clampWhenFinished = true;
+        }
+        if (catIdleAction) {
+          catIdleAction.play();
+          activeCatAction = catIdleAction;
+          activeCatKey = 'idle';
+        }
+      }
+
+      applyAccessory(currentAccessory);
+      registerCatLandmark(wrapper);
+    };
+
+    const mountKid = (gltf: GLTF | null): void => {
+      if (!gltf) return;
+      const kidScene = gltf.scene;
+
+      if (kidRig) {
+        scene.remove(kidRig.root);
+        disposeCatObject(kidRig.root);
+        kidRig = null;
+      }
+
+      kidScene.position.set(0, 0, 0);
+      kidScene.rotation.set(0, 0, 0);
+      kidScene.scale.setScalar(1);
+      kidScene.updateMatrixWorld(true);
+
+      enableShadows(kidScene);
+      enhanceModelMaterials(kidScene, 'cat');
+
+      const wrapper = new THREE.Group();
+      wrapper.name = 'kid_root';
+      wrapper.position.copy(kidPosition);
+      wrapper.rotation.y = kidHeading;
+      wrapper.scale.setScalar(KID_BASE.scale);
+      wrapper.add(kidScene);
+      scene.add(wrapper);
+      scene.updateMatrixWorld(true);
+
+      const headNode = kidScene.getObjectByName('kid_head') ?? null;
+      const armLNode = kidScene.getObjectByName('kid_arm_l') ?? null;
+      const armRNode = kidScene.getObjectByName('kid_arm_r') ?? null;
+      const legLNode = kidScene.getObjectByName('kid_leg_l') ?? null;
+      const legRNode = kidScene.getObjectByName('kid_leg_r') ?? null;
+
+      const headPivot = headNode ? createPivot(headNode, 'base') : null;
+      kidRig = {
+        root: wrapper,
+        model: kidScene,
+        head: headPivot,
+        headBaseY: headPivot ? headPivot.position.y : 0,
+        armL: armLNode ? createPivot(armLNode, 'top') : null,
+        armR: armRNode ? createPivot(armRNode, 'top') : null,
+        legL: legLNode ? createPivot(legLNode, 'top') : null,
+        legR: legRNode ? createPivot(legRNode, 'top') : null,
+      };
+    };
+
+    const loadCatModel = async (options?: { bumpProgress?: boolean }): Promise<void> => {
+      const token = ++catLoadToken;
+      let url: string = MODELS.cat;
+      let usingCustom = false;
+
+      // Check Parent Admin's custom cat model status (200 + { exists }).
+      try {
+        const response = await fetch('/api/admin/custom-cat-model');
+        if (response.ok) {
+          const status = (await response.json()) as { exists?: boolean };
+          if (status.exists) {
+            url = `/api/custom-model/tabby_cat.glb?v=${Date.now()}`;
+            usingCustom = true;
+          }
+        }
+      } catch {
+        /* Offline or API unavailable: use the bundled cat model. */
+      }
+
+      let gltf: GLTF | null = null;
+      try {
+        gltf = await loader.loadAsync(url);
+      } catch {
+        if (usingCustom) {
+          try {
+            gltf = await loader.loadAsync(MODELS.cat);
+          } catch {
+            gltf = null;
+          }
+        }
+      }
+
+      if (options?.bumpProgress) bump('cat');
+      if (disposed || token !== catLoadToken) return;
+      mountCat(gltf);
+    };
+
+    const onCatModelChange = (): void => {
+      void loadCatModel();
+    };
+    window.addEventListener('purr-cat-model-change', onCatModelChange);
+
     /* Assemble the island ----------------------------------------- */
     const build = async (): Promise<void> => {
       const [
         islandGltf,
-        catGltf,
         dockGltf,
         fishGltf,
         gardenGltf,
@@ -769,9 +1204,11 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         umbrellaGltf,
         lanternGltf,
         bowlGltf,
+        treeGltf,
+        bushGltf,
+        kidGltf,
       ] = await Promise.all([
         loadModel('island'),
-        loadModel('cat'),
         loadModel('dock'),
         loadModel('fish'),
         loadModel('garden'),
@@ -780,6 +1217,10 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         loadModel('decor_umbrella'),
         loadModel('decor_lantern'),
         loadModel('decor_bowl'),
+        loadModel('tree'),
+        loadModel('bush'),
+        loadModel('kid'),
+        loadCatModel({ bumpProgress: true }),
       ]);
       if (disposed) return;
 
@@ -787,45 +1228,37 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         const island = islandGltf.scene;
         island.position.set(0, 0, 0);
         enableShadows(island);
+        enhanceModelMaterials(island, 'island');
+
+        // Hide the old simple t1..t5 tree props, keeping boulders & flowers.
+        const natureRoot = island.getObjectByName('island_nature');
+        if (natureRoot) {
+          natureRoot.traverse((child) => {
+            if (/^t[1-5]_/.test(child.name)) child.visible = false;
+          });
+        }
+
+        // Register grass & sand terrain meshes as click-to-walk raycast targets.
+        const terrainRoot = island.getObjectByName('island_terrain');
+        if (terrainRoot) {
+          terrainRoot.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const nodeName = (child.name || '').toLowerCase();
+            if (nodeName === 'island_grass' || nodeName === 'island_sand') {
+              walkableMeshes.push(child);
+            }
+          });
+        }
+
         scene.add(island);
-      }
-
-      if (catGltf) {
-        const cat = catGltf.scene;
-        cat.position.set(CAT_BASE.x, CAT_BASE.y, CAT_BASE.z);
-        cat.scale.setScalar(CAT_BASE.scale);
-        enableShadows(cat);
-        scene.add(cat);
-        scene.updateMatrixWorld(true);
-
-        accessoryNodes.acc_scarf = cat.getObjectByName('acc_scarf') ?? undefined;
-        accessoryNodes.acc_bow = cat.getObjectByName('acc_bow') ?? undefined;
-        accessoryNodes.acc_hat = cat.getObjectByName('acc_hat') ?? undefined;
-
-        const bodyNode = cat.getObjectByName('cat_body') ?? null;
-        const headNode = cat.getObjectByName('cat_head') ?? null;
-        const tailNode = cat.getObjectByName('cat_tail') ?? null;
-        const earLNode = cat.getObjectByName('ear_l') ?? null;
-        const earRNode = cat.getObjectByName('ear_r') ?? null;
-
-        const bodyPivot = bodyNode ? createPivot(bodyNode, 'center') : null;
-        catRig = {
-          root: cat,
-          body: bodyPivot,
-          bodyBaseY: bodyPivot ? bodyPivot.position.y : 0,
-          head: headNode ? createPivot(headNode, 'center') : null,
-          tail: tailNode ? createPivot(tailNode, 'tail') : null,
-          earL: earLNode ? createPivot(earLNode, 'center') : null,
-          earR: earRNode ? createPivot(earRNode, 'center') : null,
-        };
-        applyAccessory(currentAccessory);
-        registerLandmark(cat, 'cat');
       }
 
       if (dockGltf) {
         const dock = dockGltf.scene;
         dock.position.set(-5.2, 0.0, 1.5);
         enableShadows(dock);
+        enhanceModelMaterials(dock, 'dock');
         scene.add(dock);
         scene.updateMatrixWorld(true);
 
@@ -874,6 +1307,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
               mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
             }
           });
+          enhanceModelMaterials(fish, 'decor');
           fish.scale.setScalar(1.15);
           scene.add(fish);
           fishOrbiters.push({
@@ -891,6 +1325,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         garden.position.set(3.6, 0.74, -0.9);
         garden.rotation.y = -0.35;
         enableShadows(garden);
+        enhanceModelMaterials(garden, 'garden');
         scene.add(garden);
         gardenCrops = garden.getObjectByName('garden_crops') ?? null;
         if (gardenCrops) {
@@ -904,6 +1339,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         harbor.position.set(4.1, 0.25, 2.7);
         harbor.rotation.y = -0.45;
         enableShadows(harbor);
+        enhanceModelMaterials(harbor, 'harbor');
         scene.add(harbor);
         scene.updateMatrixWorld(true);
 
@@ -954,6 +1390,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         group.position.set(...placement.position);
         group.rotation.y = placement.rotationY;
         enableShadows(group);
+        enhanceModelMaterials(group, 'decor');
         scene.add(group);
         const state: DecorState = {
           group,
@@ -964,6 +1401,34 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         group.visible = placedSet.has(id);
         decorStates.set(id, state);
       });
+
+      // Organic storybook trees & flowering bushes (gracefully optional).
+      if (treeGltf) {
+        TREE_PLACEMENTS.forEach((placement, index) => {
+          const tree = treeGltf.scene.clone(true);
+          tree.position.set(...placement.position);
+          tree.rotation.y = placement.rotationY;
+          tree.scale.setScalar(placement.scale);
+          enableShadows(tree);
+          enhanceModelMaterials(tree, 'island');
+          scene.add(tree);
+          swayingTrees.push({ group: tree, phase: index * 1.37 + 0.4 });
+        });
+      }
+
+      if (bushGltf) {
+        BUSH_PLACEMENTS.forEach((placement) => {
+          const bush = bushGltf.scene.clone(true);
+          bush.position.set(...placement.position);
+          bush.rotation.y = placement.rotationY;
+          bush.scale.setScalar(placement.scale);
+          enableShadows(bush);
+          enhanceModelMaterials(bush, 'island');
+          scene.add(bush);
+        });
+      }
+
+      mountKid(kidGltf);
 
       // Initial pet-driven values (props may have arrived before load).
       applyAccessory(petRef.current.activeAccessory);
@@ -985,14 +1450,202 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     void build();
 
     /* Animation loop ---------------------------------------------- */
-    const animateCat = (): void => {
+    /* Kid animation: click-to-walk + idle charm -------------------- */
+    const animateKid = (dt: number): void => {
+      let moving = false;
+      if (kidWalkTarget) {
+        const dx = kidWalkTarget.x - kidPosition.x;
+        const dz = kidWalkTarget.z - kidPosition.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance <= 0.08) {
+          kidWalkTarget = null;
+        } else {
+          moving = true;
+          const dirX = dx / distance;
+          const dirZ = dz / distance;
+          const targetHeading = Math.atan2(dirX, dirZ);
+          kidHeading += wrapAngle(targetHeading - kidHeading) * Math.min(1, dt * 9);
+
+          const stepDistance = Math.min(distance, KID_WALK_SPEED * dt);
+          kidPosition.x += dirX * stepDistance;
+          kidPosition.z += dirZ * stepDistance;
+          kidPosition.y += (kidWalkTarget.y - kidPosition.y) * Math.min(1, dt * 7);
+        }
+      }
+      kidWalkBlend += ((moving ? 1 : 0) - kidWalkBlend) * Math.min(1, dt * 10);
+      if (moving || kidWalkBlend > 0.01) kidWalkCycle += dt * 9.4;
+
+      const rig = kidRig;
+      if (!rig) return;
+
+      // Happy cheer hop / arm wave alongside Xiao Li.
+      let cheerHop = 0;
+      let cheerWave = 0;
+      if (reactionKind === 'celebrate' || reactionKind === 'pet') {
+        const duration = REACTION_DURATION[reactionKind];
+        const raw = (elapsed - reactionStart) / duration;
+        if (raw >= 0 && raw <= 1) {
+          const p = raw;
+          if (reactionKind === 'celebrate') {
+            cheerHop = Math.abs(Math.sin(p * Math.PI * 3)) * 0.3 * (1 - p * 0.3);
+            cheerWave = Math.sin(p * Math.PI);
+          } else {
+            cheerHop = Math.abs(Math.sin(p * Math.PI * 2)) * 0.14;
+            cheerWave = Math.sin(p * Math.PI) * 0.72;
+          }
+        }
+      }
+
+      const breathe = Math.sin(elapsed * 1.9);
+      const stepHop = Math.abs(Math.sin(kidWalkCycle)) * 0.085 * kidWalkBlend;
+
+      rig.root.position.set(kidPosition.x, kidPosition.y + stepHop + cheerHop, kidPosition.z);
+      rig.root.rotation.y = kidHeading;
+
+      // Soft breathing anchored at the sneakers (y = 0).
+      rig.model.scale.set(
+        1 + breathe * 0.011,
+        1 + breathe * 0.016,
+        1 + breathe * 0.011,
+      );
+
+      const swing = Math.sin(kidWalkCycle);
+      const legAmplitude = 0.62 * kidWalkBlend;
+      if (rig.legL) {
+        rig.legL.rotation.x = swing * legAmplitude;
+        rig.legL.rotation.z = 0;
+      }
+      if (rig.legR) {
+        rig.legR.rotation.x = -swing * legAmplitude;
+        rig.legR.rotation.z = 0;
+      }
+
+      const armSwing = swing * 0.5 * kidWalkBlend;
+      const idleSway = Math.sin(elapsed * 1.6) * 0.04 * (1 - kidWalkBlend);
+      if (rig.armL) {
+        rig.armL.rotation.x = -armSwing + idleSway - cheerWave * 0.08;
+        rig.armL.rotation.z =
+          -0.07 - cheerWave * 1.5 - Math.sin(elapsed * 13) * 0.16 * cheerWave;
+      }
+      if (rig.armR) {
+        rig.armR.rotation.x = armSwing + idleSway - cheerWave * 0.08;
+        rig.armR.rotation.z =
+          0.07 + cheerWave * 1.5 + Math.sin(elapsed * 13 + 0.8) * 0.16 * cheerWave;
+      }
+
+      // Occasional cheerful glance toward Xiao Li while idle.
+      const toCatAngle = Math.atan2(
+        catPosition.x - kidPosition.x,
+        catPosition.z - kidPosition.z,
+      );
+      const relYawToCat = wrapAngle(toCatAngle - kidHeading);
+      let targetHeadYaw = Math.sin(elapsed * 0.55) * 0.07 * (1 - kidWalkBlend);
+      if (!moving && kidWalkBlend < 0.15) {
+        const glanceWave = 0.5 + 0.5 * Math.sin(elapsed * 0.62 + 1.1);
+        const g = clamp01((glanceWave - 0.6) / 0.3);
+        const glance = g * g * (3 - 2 * g);
+        targetHeadYaw += Math.max(-0.9, Math.min(0.9, relYawToCat)) * glance;
+      }
+      kidHeadYaw += (targetHeadYaw - kidHeadYaw) * Math.min(1, dt * 4.5);
+
+      if (rig.head) {
+        rig.head.rotation.x =
+          Math.sin(kidWalkCycle * 2) * 0.05 * kidWalkBlend +
+          Math.sin(elapsed * 1.2) * 0.025 -
+          cheerWave * 0.16;
+        rig.head.rotation.y = kidHeadYaw + Math.sin(kidWalkCycle) * 0.05 * kidWalkBlend;
+        rig.head.rotation.z =
+          Math.sin(elapsed * 0.8 + 0.6) * 0.045 * (1 - kidWalkBlend) + kidHeadYaw * 0.08;
+        rig.head.position.y =
+          rig.headBaseY +
+          Math.abs(Math.sin(kidWalkCycle)) * 0.02 * kidWalkBlend +
+          breathe * 0.004;
+      }
+    };
+
+    const animateCat = (dt: number): void => {
       if (!catRig) return;
+
+      // Continuous companion AI: Xiao Li follows the Kid's cozy offset spot.
+      const toKidX = kidPosition.x - catPosition.x;
+      const toKidZ = kidPosition.z - catPosition.z;
+      const distToKid = Math.hypot(toKidX, toKidZ);
+      if (catFollowing) {
+        if (distToKid <= CAT_FOLLOW_STOP_DIST) catFollowing = false;
+      } else if (distToKid > CAT_FOLLOW_START_DIST) {
+        catFollowing = true;
+      }
+
+      const forwardX = Math.sin(kidHeading);
+      const forwardZ = Math.cos(kidHeading);
+      const rightX = Math.cos(kidHeading);
+      const rightZ = -Math.sin(kidHeading);
+      const followX =
+        kidPosition.x - forwardX * CAT_FOLLOW_BEHIND + rightX * CAT_FOLLOW_SIDE;
+      const followZ =
+        kidPosition.z - forwardZ * CAT_FOLLOW_BEHIND + rightZ * CAT_FOLLOW_SIDE;
+
+      const followDx = followX - catPosition.x;
+      const followDz = followZ - catPosition.z;
+      const targetDist = Math.hypot(followDx, followDz);
+
+      let targetHeading = catHeading;
+      if (catFollowing) {
+        targetHeading =
+          targetDist > 0.01 ? Math.atan2(followDx, followDz) : Math.atan2(toKidX, toKidZ);
+      } else if (distToKid > 0.05) {
+        // Caught up: turn lovingly toward the Kid.
+        targetHeading = Math.atan2(toKidX, toKidZ);
+      }
+
+      const targetSpeed = catFollowing ? CAT_FOLLOW_SPEED : 0;
+      catFollowSpeed +=
+        (targetSpeed - catFollowSpeed) * Math.min(1, dt * (catFollowing ? 7 : 5));
+      if (!catFollowing && catFollowSpeed < 0.02) catFollowSpeed = 0;
+
+      let moving = false;
+      let stepDistance = 0;
+      if (catFollowing) {
+        stepDistance = Math.min(catFollowSpeed * dt, Math.max(0, targetDist));
+        if (stepDistance > 0 && targetDist > 0.0001) {
+          catPosition.x += (followDx / targetDist) * stepDistance;
+          catPosition.z += (followDz / targetDist) * stepDistance;
+        }
+        catPosition.y += (kidPosition.y - catPosition.y) * Math.min(1, dt * 7);
+        moving = catFollowSpeed > 0.15;
+      } else if (catFollowSpeed > 0.02) {
+        // Smooth deceleration glide as she settles beside the Kid.
+        stepDistance = catFollowSpeed * dt;
+        catPosition.x += Math.sin(catHeading) * stepDistance;
+        catPosition.z += Math.cos(catHeading) * stepDistance;
+        catPosition.y += (kidPosition.y - catPosition.y) * Math.min(1, dt * 7);
+        moving = catFollowSpeed > 0.15;
+      }
+
+      catHeading +=
+        wrapAngle(targetHeading - catHeading) * Math.min(1, dt * (moving ? 9 : 5));
+
+      if (stepDistance > 0) {
+        pawAccum += stepDistance;
+        while (pawAccum >= 0.42) {
+          pawAccum -= 0.42;
+          const isLeft = nextPawIsLeft;
+          nextPawIsLeft = !nextPawIsLeft;
+          const side = isLeft ? -0.105 : 0.105;
+          const pawX = catPosition.x + Math.cos(catHeading) * side;
+          const pawZ = catPosition.z - Math.sin(catHeading) * side;
+          pawPrints.spawn(pawX, catPosition.y, pawZ, catHeading, isLeft);
+        }
+      }
+      if (!moving) pawAccum = 0;
+      walkBlend += ((moving ? 1 : 0) - walkBlend) * Math.min(1, dt * 9);
+      if (moving) walkCycle += dt * 9.6;
 
       let hop = 0;
       let squish = 0;
       let headNod = 0;
       let spin = 0;
-      let tailWag = 0;
+      let tailWag = !moving && distToKid < 1.8 ? 0.22 : 0;
 
       if (reactionKind) {
         const duration = REACTION_DURATION[reactionKind];
@@ -1031,21 +1684,33 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         }
       }
 
+      const hasWalkClip = Boolean(catMixer && catWalkAction);
+      const walkBounce = hasWalkClip
+        ? 0
+        : Math.abs(Math.sin(walkCycle)) * 0.085 * walkBlend;
+      const walkSquash = hasWalkClip ? 0 : Math.sin(walkCycle * 2) * 0.03 * walkBlend;
+
       catRig.root.position.set(
-        catBasePosition.x,
-        catBasePosition.y + hop,
-        catBasePosition.z,
+        catPosition.x,
+        catPosition.y + hop + walkBounce,
+        catPosition.z,
       );
-      catRig.root.rotation.y = catBaseRotationY + spin;
+      catRig.root.rotation.y = catHeading + spin;
 
       if (catRig.body) {
         const breathe = Math.sin(elapsed * 2.05);
+        const totalSquish = squish + walkSquash;
         catRig.body.scale.set(
-          1 + breathe * 0.012 - squish * 0.45,
-          1 + breathe * 0.02 + squish,
-          1 + breathe * 0.012 - squish * 0.45,
+          1 + breathe * 0.012 - totalSquish * 0.45,
+          1 + breathe * 0.02 + totalSquish,
+          1 + breathe * 0.012 - totalSquish * 0.45,
         );
         catRig.body.position.y = catRig.bodyBaseY + Math.sin(elapsed * 2.05) * 0.012;
+      } else if (!hasWalkClip) {
+        // Elastic squash-and-stretch for non-rigged custom GLBs.
+        catRig.root.scale.set(1 - walkSquash * 0.4, 1 + walkSquash, 1 - walkSquash * 0.4);
+      } else {
+        catRig.root.scale.set(1, 1, 1);
       }
 
       if (catRig.head) {
@@ -1068,16 +1733,31 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       const twitchR = Math.pow(Math.max(0, Math.sin(elapsed * 0.61 + 2.1)), 14) * 0.32;
       if (catRig.earL) catRig.earL.rotation.z = 0.04 + twitchL;
       if (catRig.earR) catRig.earR.rotation.z = -0.04 - twitchR;
-    };
 
-    let frame = 0;
+      // Skeletal walk / idle / jump clips when the model provides animations.
+      if (catMixer) {
+        let desiredKey: CatClipKey | null = null;
+        let desiredAction: THREE.AnimationAction | null = null;
+        if (reactionKind && catJumpAction) {
+          desiredKey = 'jump';
+          desiredAction = catJumpAction;
+        } else if (moving && catWalkAction) {
+          desiredKey = 'walk';
+          desiredAction = catWalkAction;
+        } else if (catIdleAction) {
+          desiredKey = 'idle';
+          desiredAction = catIdleAction;
+        }
+        if (desiredKey && desiredAction) fadeToCatAction(desiredKey, desiredAction);
+        catMixer.update(dt);
+      }
+    };
 
     const animate = (): void => {
       raf = window.requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       if (disposed) return;
       elapsed += dt;
-      frame += 1;
 
       // Camera flight
       if (cameraFlight.active) {
@@ -1096,19 +1776,12 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       }
       controls.update();
 
-      // Water ripples
-      const positionAttr = waterGeometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < positionAttr.count; i += 1) {
-        const baseX = waterBase[i * 3];
-        const baseZ = waterBase[i * 3 + 2];
-        const height =
-          Math.sin(baseX * 0.5 + elapsed * 1.1) * 0.05 +
-          Math.sin(baseZ * 0.78 - elapsed * 1.55) * 0.035 +
-          Math.sin((baseX + baseZ) * 0.28 + elapsed * 0.7) * 0.022;
-        positionAttr.setY(i, height);
-      }
-      positionAttr.needsUpdate = true;
-      if (frame % 3 === 0) waterGeometry.computeVertexNormals();
+      // Custom GLSL ocean & living atmosphere.
+      islandWater.update(elapsed);
+      chimneySmoke.update(dt, elapsed);
+      ambientPetals.update(dt, elapsed);
+      swayingGrass.update(elapsed);
+      pawPrints.update(dt);
 
       // Clouds drift
       clouds.forEach((cloud) => {
@@ -1116,7 +1789,18 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         if (cloud.group.position.x > 26) cloud.group.position.x = -26;
       });
 
-      animateCat();
+      animateKid(dt);
+      animateCat(dt);
+
+      // Grounding shadows track both the Kid and Xiao Li.
+      contactShadow.position.set(catPosition.x, catPosition.y + 0.018, catPosition.z);
+      kidContactShadow.position.set(kidPosition.x, kidPosition.y + 0.018, kidPosition.z);
+
+      // Gentle island breeze through the organic trees.
+      swayingTrees.forEach((tree) => {
+        tree.group.rotation.x = Math.sin(elapsed * 0.62 + tree.phase) * 0.018;
+        tree.group.rotation.z = Math.cos(elapsed * 0.5 + tree.phase * 1.3) * 0.014;
+      });
 
       // Fish
       fishOrbiters.forEach((fish, index) => {
@@ -1198,7 +1882,16 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       LANDMARKS.forEach((landmark) => {
         const element = pinRefs.current[landmark.key];
         if (!element) return;
-        projected.set(...landmark.anchor).project(camera);
+        if (landmark.key === 'cat' && catRig) {
+          projected.set(
+            catRig.root.position.x,
+            catRig.root.position.y + 1.6,
+            catRig.root.position.z,
+          );
+        } else {
+          projected.set(...landmark.anchor);
+        }
+        projected.project(camera);
         const visible =
           projected.z > -1 &&
           projected.z < 1 &&
@@ -1216,7 +1909,11 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         }
       });
 
-      renderer.render(scene, camera);
+      if (qualityMode === 'high') {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     };
 
     animate();
@@ -1228,8 +1925,15 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('purr-quality-change', onQualityChange);
+      window.removeEventListener('purr-cat-model-change', onCatModelChange);
       controls.dispose();
       controlsRef.current = null;
+
+      if (catMixer) {
+        catMixer.stopAllAction();
+        catMixer = null;
+      }
 
       scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -1246,8 +1950,17 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         if (sprite.isSprite) sprite.material.dispose();
       });
 
-      waterGeometry.dispose();
-      waterMaterial.dispose();
+      islandWater.dispose();
+      chimneySmoke.dispose();
+      ambientPetals.dispose();
+      swayingGrass.dispose();
+      pawPrints.dispose();
+      contactShadow.geometry.dispose();
+      (contactShadow.material as THREE.MeshBasicMaterial).map?.dispose();
+      (contactShadow.material as THREE.Material).dispose();
+      kidContactShadow.geometry.dispose();
+      (kidContactShadow.material as THREE.MeshBasicMaterial).map?.dispose();
+      (kidContactShadow.material as THREE.Material).dispose();
       seabed.geometry.dispose();
       (seabed.material as THREE.Material).dispose();
       puffGeometry.dispose();
@@ -1260,6 +1973,12 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         particle.sprite.material.dispose();
       });
       particles.length = 0;
+
+      renderPass.dispose();
+      bloomPass.dispose();
+      outputPass.dispose();
+      composer.dispose();
+      storybookEnv.dispose();
 
       renderer.dispose();
       if (renderer.domElement.parentElement === mount) {

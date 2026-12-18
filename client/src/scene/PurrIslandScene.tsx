@@ -20,9 +20,12 @@ import {
   createPawPrintManager,
   createSwayingGrass,
 } from './islandAtmosphere';
+import { createIslandVillage } from './islandVillage';
 
-export type SceneFocus = 'overview' | 'cat' | 'math' | 'chinese' | 'english';
+export type SceneFocus = 'overview' | 'cat' | 'room' | 'shop' | 'math' | 'chinese' | 'english';
 export type ReactionKind = 'pet' | 'feed' | 'feather_wand' | 'yarn_ball' | 'celebrate';
+
+const ISLAND_EXPAND = 2.55;
 
 export interface SceneReaction {
   id: number;
@@ -32,6 +35,7 @@ export interface SceneReaction {
 interface PurrIslandSceneProps {
   pet: PetState;
   focus: SceneFocus;
+  focusVersion?: number;
   reaction: SceneReaction | null;
   onLandmarkClick: (target: SceneFocus) => void;
 }
@@ -85,13 +89,22 @@ function readQualityMode(): QualityMode {
 }
 
 function isWalkablePoint(x: number, z: number): boolean {
-  if (Math.hypot(x, z) >= 5.3) return false;
-  // Cottage hill (north side) is not walkable.
-  if (z < -1.1) return false;
+  if (Math.hypot(x, z) >= 14.2) return false;
+  // North hilltop slope / cottage footprint
+  if (z < -1.2 && Math.abs(x) < 7.2) return false;
+  // Center plaza fountain basin (0, 2.2)
+  if (Math.hypot(x, z - 2.2) < 1.35) return false;
+  // West windmill hill (-10.4, -6.6), East scenic knoll (9.8, -7.8), SW coastal mound (-9.6, 7.8)
+  if (Math.hypot(x + 10.4, z + 6.6) < 3.6) return false;
+  if (Math.hypot(x - 9.8, z + 7.8) < 3.3) return false;
+  if (Math.hypot(x + 9.6, z - 7.8) < 2.6) return false;
+  // Village cottages (Pet Market Shop & Storybook Library)
+  if (Math.hypot(x + 6.8, z - 4.9) < 2.0) return false;
+  if (Math.hypot(x - 6.5, z - 1.5) < 2.0) return false;
   // Keep out of the dock, garden and harbor landmark footprints.
-  if (Math.hypot(x + 5.2, z - 1.5) < 1.5) return false;
-  if (Math.hypot(x - 3.6, z + 0.9) < 1.55) return false;
-  if (Math.hypot(x - 4.1, z - 2.7) < 1.6) return false;
+  if (Math.hypot(x + 14.2, z - 3.2) < 2.2) return false;
+  if (Math.hypot(x - 11.2, z + 2.2) < 2.2) return false;
+  if (Math.hypot(x - 11.4, z - 6.8) < 2.3) return false;
   return true;
 }
 
@@ -100,12 +113,20 @@ const TREE_PLACEMENTS: Array<{
   scale: number;
   rotationY: number;
 }> = [
-  { position: [-3.6, 0.72, -2.5], scale: 1.08, rotationY: 0.4 },
-  { position: [-2.5, 0.72, -4.3], scale: 1.02, rotationY: 1.7 },
-  { position: [2.6, 0.72, -4.2], scale: 1.16, rotationY: 2.5 },
-  { position: [4.7, 0.72, -3.2], scale: 0.95, rotationY: 0.9 },
-  { position: [-4.6, 0.72, -0.6], scale: 1.22, rotationY: 3.4 },
-  { position: [1.5, 0.72, -5.2], scale: 1.12, rotationY: 4.6 },
+  { position: [-13.2, 0.72, -4.4], scale: 1.32, rotationY: 0.4 },
+  { position: [-6.6, 1.32, -11.4], scale: 1.24, rotationY: 1.7 },
+  { position: [5.4, 1.32, -11.8], scale: 1.34, rotationY: 2.5 },
+  { position: [12.8, 0.72, -6.4], scale: 1.22, rotationY: 0.9 },
+  { position: [-12.6, 0.72, -0.4], scale: 1.36, rotationY: 3.4 },
+  { position: [2.4, 1.32, -13.2], scale: 1.28, rotationY: 4.6 },
+  { position: [-11.8, 0.72, 6.2], scale: 1.24, rotationY: 2.1 },
+  { position: [5.4, 0.72, 10.6], scale: 1.18, rotationY: 5.1 },
+  { position: [-7.2, 0.72, 10.8], scale: 1.2, rotationY: 1.2 },
+  { position: [13.2, 0.72, 1.6], scale: 1.26, rotationY: 3.9 },
+  { position: [-4.8, 1.32, -7.8], scale: 1.15, rotationY: 2.7 },
+  { position: [4.8, 1.32, -7.8], scale: 1.18, rotationY: 0.6 },
+  { position: [-10.8, 0.72, -10.2], scale: 1.28, rotationY: 4.1 },
+  { position: [10.6, 0.72, -10.8], scale: 1.22, rotationY: 1.9 },
 ];
 
 const BUSH_PLACEMENTS: Array<{
@@ -113,13 +134,18 @@ const BUSH_PLACEMENTS: Array<{
   scale: number;
   rotationY: number;
 }> = [
-  { position: [-1.9, 1.32, -2.2], scale: 1.0, rotationY: 0.3 },
-  { position: [1.9, 1.32, -2.2], scale: 1.06, rotationY: 1.4 },
-  { position: [-3.5, 0.73, -0.9], scale: 0.95, rotationY: 2.2 },
-  { position: [2.5, 0.73, 0.4], scale: 1.08, rotationY: 0.8 },
-  { position: [-2.9, 0.73, 1.1], scale: 1.0, rotationY: 3.0 },
-  { position: [1.2, 0.73, -0.2], scale: 0.92, rotationY: 4.1 },
-  { position: [-0.9, 0.73, 2.8], scale: 1.02, rotationY: 5.2 },
+  { position: [-2.8, 1.32, -7.2], scale: 1.12, rotationY: 0.3 },
+  { position: [2.8, 1.32, -7.2], scale: 1.16, rotationY: 1.4 },
+  { position: [-8.6, 0.73, -2.8], scale: 1.08, rotationY: 2.2 },
+  { position: [7.6, 0.73, -0.8], scale: 1.12, rotationY: 0.8 },
+  { position: [-4.6, 0.73, 4.4], scale: 1.04, rotationY: 3.0 },
+  { position: [4.1, 0.73, 0.4], scale: 1.02, rotationY: 4.1 },
+  { position: [-1.8, 0.73, 7.6], scale: 1.12, rotationY: 5.2 },
+  { position: [-3.8, 0.73, 9.6], scale: 1.05, rotationY: 1.1 },
+  { position: [8.8, 0.73, -4.8], scale: 1.1, rotationY: 3.7 },
+  { position: [8.4, 0.73, 6.2], scale: 1.08, rotationY: 2.4 },
+  { position: [-9.8, 0.73, 5.2], scale: 1.1, rotationY: 0.5 },
+  { position: [3.2, 0.73, 8.8], scale: 1.06, rotationY: 4.8 },
 ];
 
 type CatClipKey = 'idle' | 'walk' | 'jump';
@@ -128,21 +154,23 @@ const DECOR_PLACEMENT: Record<
   DecorId,
   { position: [number, number, number]; rotationY: number }
 > = {
-  decor_cat_tree: { position: [-2.7, 0.74, -1.2], rotationY: 0.35 },
-  decor_umbrella: { position: [-0.6, 0.28, 4.7], rotationY: 0 },
-  decor_lantern: { position: [1.9, 0.74, 1.3], rotationY: -0.4 },
-  decor_bowl: { position: [-1.1, 0.74, 1.45], rotationY: 0.5 },
+  decor_cat_tree: { position: [-4.1, 0.74, 0.8], rotationY: 0.35 },
+  decor_umbrella: { position: [-1.8, 0.28, 11.8], rotationY: 0 },
+  decor_lantern: { position: [3.6, 0.74, 4.2], rotationY: -0.4 },
+  decor_bowl: { position: [-2.1, 0.74, 4.6], rotationY: 0.5 },
 };
 
 const FOCUS_PRESETS: Record<
   SceneFocus,
   { position: [number, number, number]; target: [number, number, number] }
 > = {
-  overview: { position: [0, 9.4, 15.2], target: [0, 1.0, 0.3] },
-  cat: { position: [0, 2.3, 5.5], target: [0, 1.35, 0.85] },
-  math: { position: [-2.7, 3.2, 6.4], target: [-5.9, 0.9, 1.2] },
-  chinese: { position: [0.5, 3.5, 4.6], target: [3.4, 1.15, -0.9] },
-  english: { position: [1.3, 3.5, 8.1], target: [4.1, 1.05, 2.7] },
+  overview: { position: [0, 21.5, 34.8], target: [0, 1.2, -0.4] },
+  cat: { position: [0, 3.1, 10.6], target: [0, 1.35, 4.9] },
+  room: { position: [0.6, 4.8, -0.5], target: [0, 2.5, -8.8] },
+  shop: { position: [-3.6, 4.2, 10.2], target: [-6.8, 1.5, 4.9] },
+  math: { position: [-9.2, 4.5, 9.8], target: [-15.0, 0.9, 3.2] },
+  chinese: { position: [6.8, 4.6, 4.4], target: [11.2, 1.15, -2.2] },
+  english: { position: [7.2, 4.6, 13.8], target: [11.4, 1.05, 6.8] },
 };
 
 export const LANDMARKS: Array<{
@@ -153,32 +181,46 @@ export const LANDMARKS: Array<{
   anchor: [number, number, number];
 }> = [
   {
+    key: 'room',
+    label: '温馨小屋',
+    emoji: '🏡',
+    tone: 'pin-room',
+    anchor: [0, 4.65, -8.8],
+  },
+  {
+    key: 'shop',
+    label: '宠物小铺',
+    emoji: '🛍️',
+    tone: 'pin-shop',
+    anchor: [-6.8, 3.75, 4.9],
+  },
+  {
     key: 'cat',
     label: '摸摸小狸',
     emoji: '🐱',
     tone: 'pin-cat',
-    anchor: [0, 2.35, 1.4],
+    anchor: [-0.65, 2.35, 4.9],
   },
   {
     key: 'math',
     label: '数学码头',
     emoji: '🎣',
     tone: 'pin-math',
-    anchor: [-5.6, 2.75, 1.4],
+    anchor: [-14.8, 2.85, 3.2],
   },
   {
     key: 'chinese',
     label: '识字花田',
     emoji: '🌿',
     tone: 'pin-chinese',
-    anchor: [3.7, 4.15, -0.9],
+    anchor: [11.2, 4.2, -2.2],
   },
   {
     key: 'english',
     label: '英语海港',
     emoji: '⛵',
     tone: 'pin-english',
-    anchor: [4.2, 3.6, 2.7],
+    anchor: [11.4, 3.65, 6.8],
   },
 ];
 
@@ -190,14 +232,15 @@ const REACTION_DURATION: Record<ReactionKind, number> = {
   celebrate: 1.8,
 };
 
-const CAT_BASE = { x: -0.55, y: 0.75, z: 1.45, scale: 1.05 };
-const KID_BASE = { x: 0.58, y: 0.75, z: 1.35, scale: 0.95 };
-const KID_WALK_SPEED = 2.55;
-const CAT_FOLLOW_SPEED = 2.45;
-const CAT_FOLLOW_START_DIST = 1.55;
-const CAT_FOLLOW_STOP_DIST = 1.32;
-const CAT_FOLLOW_BEHIND = 1.18;
-const CAT_FOLLOW_SIDE = -0.62;
+const CAT_BASE = { x: -0.68, y: 0.75, z: 4.9, scale: 1.05 };
+const KID_BASE = { x: 0.72, y: 0.75, z: 4.85, scale: 0.95 };
+const KID_WALK_SPEED = 3.45;
+const CAT_FOLLOW_SPEED = 3.55;
+const CAT_BESIDE_SIDE = -1.25;
+const CAT_WALK_BEHIND = 0.45;
+const CAT_STOP_BEHIND = -0.06;
+const CAT_FOLLOW_START_DIST = 0.42;
+const CAT_FOLLOW_STOP_DIST = 0.14;
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -428,6 +471,7 @@ interface Particle {
 export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
   pet,
   focus,
+  focusVersion = 0,
   reaction,
   onLandmarkClick,
 }) => {
@@ -463,7 +507,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
 
   useEffect(() => {
     controlsRef.current?.setFocus(focus);
-  }, [focus]);
+  }, [focus, focusVersion]);
 
   useEffect(() => {
     if (reaction && reaction.id > 0) {
@@ -512,9 +556,9 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     const storybookEnv = setupStorybookEnvironment(renderer, scene);
     const skyTexture = makeSkyTexture();
     scene.background = skyTexture;
-    scene.fog = new THREE.FogExp2(0xcdeeff, 0.0042);
+    scene.fog = new THREE.FogExp2(0xcdeeff, 0.0024);
 
-    const camera = new THREE.PerspectiveCamera(42, size.width / size.height, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(42, size.width / size.height, 0.1, 360);
     camera.position.set(...FOCUS_PRESETS.overview.position);
 
     /* Lights ------------------------------------------------------- */
@@ -525,15 +569,15 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     scene.add(ambient);
 
     const sun = new THREE.DirectionalLight(0xfff0cc, 1.55);
-    sun.position.set(13, 20, 11);
+    sun.position.set(22, 30, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 60;
-    sun.shadow.camera.left = -17;
-    sun.shadow.camera.right = 17;
-    sun.shadow.camera.top = 17;
-    sun.shadow.camera.bottom = -17;
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 96;
+    sun.shadow.camera.left = -26;
+    sun.shadow.camera.right = 26;
+    sun.shadow.camera.top = 26;
+    sun.shadow.camera.bottom = -26;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.025;
     sun.shadow.radius = 3;
@@ -555,17 +599,20 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     scene.add(sunSprite);
 
     /* Ocean & living atmosphere ------------------------------------ */
-    const islandWater = createIslandWater(6.45);
+    const islandWater = createIslandWater(6.45 * ISLAND_EXPAND);
     scene.add(islandWater.mesh);
 
-    const chimneySmoke = createChimneySmoke(new THREE.Vector3(0.95, 4.25, -3.75));
+    const chimneySmoke = createChimneySmoke(new THREE.Vector3(0.95, 4.25, -9.35));
     scene.add(chimneySmoke.group);
 
-    const ambientPetals = createAmbientPetals(36);
+    const ambientPetals = createAmbientPetals(54);
     scene.add(ambientPetals.group);
 
-    const swayingGrass = createSwayingGrass(75);
+    const swayingGrass = createSwayingGrass(110);
     scene.add(swayingGrass.mesh);
+
+    const islandVillage = createIslandVillage();
+    scene.add(islandVillage.group);
 
     const pawPrints = createPawPrintManager(scene);
 
@@ -578,7 +625,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     scene.add(kidContactShadow);
 
     const seabed = new THREE.Mesh(
-      new THREE.CircleGeometry(46, 48),
+      new THREE.CircleGeometry(130, 48),
       new THREE.MeshStandardMaterial({ color: 0xf7e2b0, roughness: 1 }),
     );
     seabed.rotation.x = -Math.PI / 2;
@@ -660,8 +707,8 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     controls.rotateSpeed = 0.42;
     controls.zoomSpeed = 0.7;
     controls.enablePan = false;
-    controls.minDistance = 3.4;
-    controls.maxDistance = 27;
+    controls.minDistance = 4.0;
+    controls.maxDistance = 60;
     controls.minPolarAngle = 0.2;
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.target.set(...FOCUS_PRESETS.overview.target);
@@ -1120,7 +1167,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       kidScene.updateMatrixWorld(true);
 
       enableShadows(kidScene);
-      enhanceModelMaterials(kidScene, 'cat');
+      enhanceModelMaterials(kidScene, 'kid');
 
       const wrapper = new THREE.Group();
       wrapper.name = 'kid_root';
@@ -1230,17 +1277,10 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         enableShadows(island);
         enhanceModelMaterials(island, 'island');
 
-        // Hide the old simple t1..t5 tree props, keeping boulders & flowers.
-        const natureRoot = island.getObjectByName('island_nature');
-        if (natureRoot) {
-          natureRoot.traverse((child) => {
-            if (/^t[1-5]_/.test(child.name)) child.visible = false;
-          });
-        }
-
-        // Register grass & sand terrain meshes as click-to-walk raycast targets.
+        // Expand terrain & nature footprint horizontally (~2.4x area) while keeping exact ground heights.
         const terrainRoot = island.getObjectByName('island_terrain');
         if (terrainRoot) {
+          terrainRoot.scale.set(ISLAND_EXPAND, 1, ISLAND_EXPAND);
           terrainRoot.traverse((child) => {
             const mesh = child as THREE.Mesh;
             if (!mesh.isMesh) return;
@@ -1251,12 +1291,36 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
           });
         }
 
+        // Hide the old simple t1..t5 tree props, keeping boulders & flowers.
+        const natureRoot = island.getObjectByName('island_nature');
+        if (natureRoot) {
+          natureRoot.scale.set(ISLAND_EXPAND, 1, ISLAND_EXPAND);
+          natureRoot.traverse((child) => {
+            if (/^t[1-5]_/.test(child.name)) child.visible = false;
+          });
+        }
+
+        // Seat the cozy cottage cleanly on the expanded north hilltop and make it clickable to enter the room.
+        const catHouse = island.getObjectByName('cat_house');
+        if (catHouse) {
+          catHouse.position.set(0, 0, -5.6);
+          registerLandmark(catHouse, 'room');
+        }
+        const catNest = island.getObjectByName('cat_nest');
+        if (catNest) {
+          catNest.position.set(2.2, 0, -5.2);
+        }
+
         scene.add(island);
+
+        // Wire clickable village cottages from islandVillage.
+        registerLandmark(islandVillage.shopCottage, 'shop');
+        registerLandmark(islandVillage.libraryCottage, 'room');
       }
 
       if (dockGltf) {
         const dock = dockGltf.scene;
-        dock.position.set(-5.2, 0.0, 1.5);
+        dock.position.set(-14.2, 0.0, 3.2);
         enableShadows(dock);
         enhanceModelMaterials(dock, 'dock');
         scene.add(dock);
@@ -1308,12 +1372,13 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
             }
           });
           enhanceModelMaterials(fish, 'decor');
-          fish.scale.setScalar(1.15);
+          fish.scale.setScalar(1.25);
           scene.add(fish);
+          // Swim strictly in deep open water past the pier end (-17.7) and expanded beach (-18.36).
           fishOrbiters.push({
             object: fish,
-            center: new THREE.Vector3(-7.4, 0.02, 1.8),
-            radius: 0.9 + index * 0.38,
+            center: new THREE.Vector3(-21.2, -0.02, 3.8),
+            radius: 1.05 + index * 0.38,
             speed: 0.42 + index * 0.12,
             phase: (Math.PI * 2 * index) / 3,
           });
@@ -1322,7 +1387,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
 
       if (gardenGltf) {
         const garden = gardenGltf.scene;
-        garden.position.set(3.6, 0.74, -0.9);
+        garden.position.set(11.2, 0.74, -2.2);
         garden.rotation.y = -0.35;
         enableShadows(garden);
         enhanceModelMaterials(garden, 'garden');
@@ -1336,7 +1401,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
 
       if (harborGltf) {
         const harbor = harborGltf.scene;
-        harbor.position.set(4.1, 0.25, 2.7);
+        harbor.position.set(11.4, 0.25, 6.8);
         harbor.rotation.y = -0.45;
         enableShadows(harbor);
         enhanceModelMaterials(harbor, 'harbor');
@@ -1566,64 +1631,68 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
     const animateCat = (dt: number): void => {
       if (!catRig) return;
 
-      // Continuous companion AI: Xiao Li follows the Kid's cozy offset spot.
-      const toKidX = kidPosition.x - catPosition.x;
-      const toKidZ = kidPosition.z - catPosition.z;
-      const distToKid = Math.hypot(toKidX, toKidZ);
-      if (catFollowing) {
-        if (distToKid <= CAT_FOLLOW_STOP_DIST) catFollowing = false;
-      } else if (distToKid > CAT_FOLLOW_START_DIST) {
-        catFollowing = true;
-      }
-
+      // Companion AI: follow loosely while Kid walks, and stand cleanly BESIDE the Kid
+      // facing forward when Kid stops (so the cat's full front view is clearly visible, with zero idle hopping).
+      const kidIsWalking = kidWalkTarget !== null;
       const forwardX = Math.sin(kidHeading);
       const forwardZ = Math.cos(kidHeading);
       const rightX = Math.cos(kidHeading);
       const rightZ = -Math.sin(kidHeading);
-      const followX =
-        kidPosition.x - forwardX * CAT_FOLLOW_BEHIND + rightX * CAT_FOLLOW_SIDE;
-      const followZ =
-        kidPosition.z - forwardZ * CAT_FOLLOW_BEHIND + rightZ * CAT_FOLLOW_SIDE;
+      const behindOffset = kidIsWalking ? CAT_WALK_BEHIND : CAT_STOP_BEHIND;
+      let followX = kidPosition.x - forwardX * behindOffset + rightX * CAT_BESIDE_SIDE;
+      let followZ = kidPosition.z - forwardZ * behindOffset + rightZ * CAT_BESIDE_SIDE;
+      // Fallback to the Kid's other side if the preferred left-side spot is outside walkable grass.
+      if (!isWalkablePoint(followX, followZ)) {
+        const altX = kidPosition.x - forwardX * behindOffset - rightX * CAT_BESIDE_SIDE;
+        const altZ = kidPosition.z - forwardZ * behindOffset - rightZ * CAT_BESIDE_SIDE;
+        if (isWalkablePoint(altX, altZ)) {
+          followX = altX;
+          followZ = altZ;
+        }
+      }
 
       const followDx = followX - catPosition.x;
       const followDz = followZ - catPosition.z;
       const targetDist = Math.hypot(followDx, followDz);
+      const distToKid = Math.hypot(kidPosition.x - catPosition.x, kidPosition.z - catPosition.z);
+
+      if (catFollowing) {
+        if (targetDist <= CAT_FOLLOW_STOP_DIST) catFollowing = false;
+      } else if (targetDist > CAT_FOLLOW_START_DIST) {
+        catFollowing = true;
+      }
 
       let targetHeading = catHeading;
-      if (catFollowing) {
-        targetHeading =
-          targetDist > 0.01 ? Math.atan2(followDx, followDz) : Math.atan2(toKidX, toKidZ);
-      } else if (distToKid > 0.05) {
-        // Caught up: turn lovingly toward the Kid.
-        targetHeading = Math.atan2(toKidX, toKidZ);
+      if (catFollowing && targetDist > 0.08) {
+        targetHeading = Math.atan2(followDx, followDz);
+      } else {
+        // Settled beside the Kid: face the same front direction so the cat's full front is visible!
+        targetHeading = kidHeading;
       }
 
       const targetSpeed = catFollowing ? CAT_FOLLOW_SPEED : 0;
       catFollowSpeed +=
-        (targetSpeed - catFollowSpeed) * Math.min(1, dt * (catFollowing ? 7 : 5));
-      if (!catFollowing && catFollowSpeed < 0.02) catFollowSpeed = 0;
+        (targetSpeed - catFollowSpeed) * Math.min(1, dt * (catFollowing ? 8 : 10));
+      if (!catFollowing && catFollowSpeed < 0.04) catFollowSpeed = 0;
 
       let moving = false;
       let stepDistance = 0;
-      if (catFollowing) {
-        stepDistance = Math.min(catFollowSpeed * dt, Math.max(0, targetDist));
-        if (stepDistance > 0 && targetDist > 0.0001) {
+      if (catFollowing && targetDist > 0.001) {
+        stepDistance = Math.min(catFollowSpeed * dt, targetDist);
+        if (stepDistance > 0.001) {
           catPosition.x += (followDx / targetDist) * stepDistance;
           catPosition.z += (followDz / targetDist) * stepDistance;
         }
         catPosition.y += (kidPosition.y - catPosition.y) * Math.min(1, dt * 7);
-        moving = catFollowSpeed > 0.15;
-      } else if (catFollowSpeed > 0.02) {
-        // Smooth deceleration glide as she settles beside the Kid.
-        stepDistance = catFollowSpeed * dt;
-        catPosition.x += Math.sin(catHeading) * stepDistance;
-        catPosition.z += Math.cos(catHeading) * stepDistance;
+        moving = stepDistance > 0.004;
+      } else {
+        catFollowSpeed = 0;
         catPosition.y += (kidPosition.y - catPosition.y) * Math.min(1, dt * 7);
-        moving = catFollowSpeed > 0.15;
+        moving = false;
       }
 
       catHeading +=
-        wrapAngle(targetHeading - catHeading) * Math.min(1, dt * (moving ? 9 : 5));
+        wrapAngle(targetHeading - catHeading) * Math.min(1, dt * (moving ? 9 : 6));
 
       if (stepDistance > 0) {
         pawAccum += stepDistance;
@@ -1638,7 +1707,8 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
         }
       }
       if (!moving) pawAccum = 0;
-      walkBlend += ((moving ? 1 : 0) - walkBlend) * Math.min(1, dt * 9);
+      walkBlend += ((moving ? 1 : 0) - walkBlend) * Math.min(1, dt * 12);
+      if (walkBlend < 0.015) walkBlend = 0;
       if (moving) walkCycle += dt * 9.6;
 
       let hop = 0;
@@ -1776,12 +1846,13 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       }
       controls.update();
 
-      // Custom GLSL ocean & living atmosphere.
+      // Custom GLSL ocean, living atmosphere & village windmill/fountain.
       islandWater.update(elapsed);
       chimneySmoke.update(dt, elapsed);
       ambientPetals.update(dt, elapsed);
       swayingGrass.update(elapsed);
       pawPrints.update(dt);
+      islandVillage.update(elapsed, dt);
 
       // Clouds drift
       clouds.forEach((cloud) => {
@@ -1955,6 +2026,7 @@ export const PurrIslandScene: React.FC<PurrIslandSceneProps> = ({
       ambientPetals.dispose();
       swayingGrass.dispose();
       pawPrints.dispose();
+      islandVillage.dispose();
       contactShadow.geometry.dispose();
       (contactShadow.material as THREE.MeshBasicMaterial).map?.dispose();
       (contactShadow.material as THREE.Material).dispose();

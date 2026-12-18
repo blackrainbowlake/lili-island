@@ -585,6 +585,7 @@ export function applyStorybookRimLight(
 
   material.userData.__rimPatched = true;
   material.userData.__rimUniforms = uniforms;
+  material.customProgramCacheKey = () => 'storybook-env-rim-v1';
 
   const previousCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -634,13 +635,232 @@ outgoingLight += uRimColor * (storyRim * uRimStrength);
 }
 
 /* ------------------------------------------------------------------ */
+/* Storybook pastel soft-toon character shader                         */
+/* ------------------------------------------------------------------ */
+
+interface SoftToonUniforms {
+  uShadowTint: { value: THREE.Color };
+  uToonMix: { value: number };
+  uSpecScale: { value: number };
+  uRimColor: { value: THREE.Color };
+  uRimStrength: { value: number };
+  uRimPower: { value: number };
+  uPaperGrain: { value: number };
+}
+
+interface SoftToonOptions {
+  shadowTintHex: number;
+  toonMix: number;
+  specScale: number;
+  rimColorHex: number;
+  rimStrength: number;
+  rimPower: number;
+  paperGrain: number;
+}
+
+export function applyStorybookSoftToon(
+  material: THREE.MeshStandardMaterial,
+  opts: SoftToonOptions,
+): void {
+  const existing = material.userData.__softToonUniforms as SoftToonUniforms | undefined;
+  if (material.userData.__softToonPatched && existing) {
+    existing.uShadowTint.value.setHex(opts.shadowTintHex);
+    existing.uToonMix.value = opts.toonMix;
+    existing.uSpecScale.value = opts.specScale;
+    existing.uRimColor.value.setHex(opts.rimColorHex);
+    existing.uRimStrength.value = opts.rimStrength;
+    existing.uRimPower.value = opts.rimPower;
+    existing.uPaperGrain.value = opts.paperGrain;
+    return;
+  }
+
+  const uniforms: SoftToonUniforms = {
+    uShadowTint: { value: new THREE.Color(opts.shadowTintHex) },
+    uToonMix: { value: opts.toonMix },
+    uSpecScale: { value: opts.specScale },
+    uRimColor: { value: new THREE.Color(opts.rimColorHex) },
+    uRimStrength: { value: opts.rimStrength },
+    uRimPower: { value: opts.rimPower },
+    uPaperGrain: { value: opts.paperGrain },
+  };
+
+  material.userData.__softToonPatched = true;
+  material.userData.__softToonUniforms = uniforms;
+  material.customProgramCacheKey = () => 'storybook-char-softtoon-v2';
+
+  const previousCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previousCompile.call(material, shader, renderer);
+
+    shader.uniforms.uShadowTint = uniforms.uShadowTint;
+    shader.uniforms.uToonMix = uniforms.uToonMix;
+    shader.uniforms.uSpecScale = uniforms.uSpecScale;
+    shader.uniforms.uRimColor = uniforms.uRimColor;
+    shader.uniforms.uRimStrength = uniforms.uRimStrength;
+    shader.uniforms.uRimPower = uniforms.uRimPower;
+    shader.uniforms.uPaperGrain = uniforms.uPaperGrain;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vStoryRimNormal;
+varying vec3 vStoryRimView;
+varying vec3 vStoryLocalPos;`,
+      )
+      .replace(
+        '#include <defaultnormal_vertex>',
+        `#include <defaultnormal_vertex>
+vStoryRimNormal = normalize(transformedNormal);`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+vStoryRimView = normalize(-mvPosition.xyz);
+vStoryLocalPos = position;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <lights_physical_pars_fragment>',
+        `#include <lights_physical_pars_fragment>
+uniform vec3 uShadowTint;
+uniform float uToonMix;
+uniform float uSpecScale;
+uniform vec3 uRimColor;
+uniform float uRimStrength;
+uniform float uRimPower;
+uniform float uPaperGrain;
+varying vec3 vStoryRimNormal;
+varying vec3 vStoryRimView;
+varying vec3 vStoryLocalPos;
+
+float storyPaperHash(vec3 p) {
+  vec3 q = fract(p * 17.31);
+  q += dot(q, q.yzx + 19.19);
+  return fract((q.x + q.y) * q.z);
+}
+
+void RE_Direct_Storybook(
+  const in IncidentLight directLight,
+  const in vec3 geometryPosition,
+  const in vec3 geometryNormal,
+  const in vec3 geometryViewDir,
+  const in vec3 geometryClearcoatNormal,
+  const in PhysicalMaterial material,
+  inout ReflectedLight reflectedLight
+) {
+  float rawNL = dot(geometryNormal, directLight.direction);
+  float halfLambert = rawNL * 0.5 + 0.5;
+  float smoothWrap = smoothstep(0.06, 0.88, halfLambert);
+  float celStep = smoothstep(0.36, 0.64, halfLambert);
+  float ramp = mix(smoothWrap, celStep, uToonMix);
+  vec3 lightTint = mix(uShadowTint, vec3(1.03, 1.01, 0.98), ramp);
+  vec3 irradiance = (0.42 + 0.58 * ramp) * directLight.color * lightTint;
+  reflectedLight.directSpecular += (saturate(rawNL) * directLight.color) * BRDF_GGX(directLight.direction, geometryViewDir, geometryNormal, material) * uSpecScale;
+  reflectedLight.directDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Storybook`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `float storyRim = pow(1.0 - max(dot(normalize(vStoryRimNormal), normalize(vStoryRimView)), 0.0), uRimPower);
+float paperNoise = (storyPaperHash(floor(vStoryLocalPos * 56.0)) - 0.5) * uPaperGrain;
+outgoingLight *= (1.0 + paperNoise);
+outgoingLight += uRimColor * (storyRim * uRimStrength);
+#include <opaque_fragment>`,
+      );
+  };
+
+  material.needsUpdate = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Delicate warm sepia inverted-hull storybook outline                 */
+/* ------------------------------------------------------------------ */
+
+function buildSmoothOutlineGeometry(
+  source: THREE.BufferGeometry,
+  thickness: number,
+): THREE.BufferGeometry {
+  const posAttr = source.getAttribute('position');
+  const normAttr = source.getAttribute('normal');
+  const count = posAttr.count;
+
+  // Weld coincident seam vertices so the inflated outline shell never splits open at UV seams.
+  const accum = new Map<string, [number, number, number]>();
+  const keys = new Array<string>(count);
+
+  for (let i = 0; i < count; i += 1) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+    const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
+    keys[i] = key;
+    const nx = normAttr ? normAttr.getX(i) : 0;
+    const ny = normAttr ? normAttr.getY(i) : 1;
+    const nz = normAttr ? normAttr.getZ(i) : 0;
+    const entry = accum.get(key);
+    if (entry) {
+      entry[0] += nx;
+      entry[1] += ny;
+      entry[2] += nz;
+    } else {
+      accum.set(key, [nx, ny, nz]);
+    }
+  }
+
+  const outPositions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    const entry = accum.get(keys[i])!;
+    const len = Math.hypot(entry[0], entry[1], entry[2]) || 1;
+    outPositions[i * 3] = posAttr.getX(i) + (entry[0] / len) * thickness;
+    outPositions[i * 3 + 1] = posAttr.getY(i) + (entry[1] / len) * thickness;
+    outPositions[i * 3 + 2] = posAttr.getZ(i) + (entry[2] / len) * thickness;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(outPositions, 3));
+  if (source.index) {
+    geo.setIndex(source.index.clone());
+  }
+  return geo;
+}
+
+function shouldOutlineCharacterMesh(mesh: THREE.Mesh, matName: string): boolean {
+  const mName = (mesh.name || '').toLowerCase();
+  if (mName === '__storybook_outline') return false;
+  if (
+    matName.startsWith('eye_') ||
+    matName.includes('whisker') ||
+    matName === 'pink_soft' ||
+    matName.includes('gold_')
+  ) {
+    return false;
+  }
+  if (
+    mName.includes('eye') ||
+    mName.includes('whisk') ||
+    mName.includes('nose') ||
+    mName.includes('shine') ||
+    mName.includes('btn_') ||
+    mName.includes('bell')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
 /* Material enhancement                                                */
 /* ------------------------------------------------------------------ */
 
-export type EnhanceRole = 'island' | 'cat' | 'dock' | 'garden' | 'harbor' | 'decor';
+export type EnhanceRole = 'island' | 'cat' | 'kid' | 'dock' | 'garden' | 'harbor' | 'decor';
 
 const ROLE_RIM: Record<EnhanceRole, { color: number; strength: number; power: number }> = {
-  cat: { color: 0xfff2d8, strength: 0.42, power: 2.1 },
+  cat: { color: 0xfff5e0, strength: 0.34, power: 2.2 },
+  kid: { color: 0xfff5e2, strength: 0.26, power: 2.5 },
   island: { color: 0xfff5da, strength: 0.2, power: 3.0 },
   dock: { color: 0xfff1d2, strength: 0.22, power: 2.9 },
   garden: { color: 0xfff3d6, strength: 0.22, power: 2.9 },
@@ -686,16 +906,113 @@ const METAL_NAMES = new Set([
   'gold_trim',
   'gold_coins',
   'gold_bell',
+  'gold_btn',
   'gold_top',
   'fish_gold',
   'slot_gold',
   'brass_knob',
 ]);
 
+function styleCharacterMaterial(
+  material: THREE.MeshStandardMaterial,
+  role: 'cat' | 'kid',
+): void {
+  const name = (material.name || '').toLowerCase();
+
+  // Luminous glossy storybook eyes: keep clear & gently self-lit so they always sparkle.
+  if (name.startsWith('eye_')) {
+    if (name === 'eye_shine') return;
+    material.roughness = 0.1;
+    material.metalness = 0;
+    material.envMapIntensity = 1.15;
+    if (material.map) {
+      material.emissiveMap = material.map;
+      material.emissive = new THREE.Color(0xffffff);
+      material.emissiveIntensity = 0.24;
+    }
+    material.needsUpdate = true;
+    return;
+  }
+
+  // Whisper-thin translucent cream whiskers: keep soft & un-darkened.
+  if (name.includes('whisker')) {
+    material.roughness = 0.9;
+    material.metalness = 0;
+    material.envMapIntensity = 0.1;
+    material.transparent = true;
+    material.opacity = 0.72;
+    material.depthWrite = false;
+    material.needsUpdate = true;
+    return;
+  }
+
+  // Brushed warm gold bell & overall buttons
+  if (METAL_NAMES.has(name)) {
+    material.roughness = 0.32;
+    material.metalness = 0.65;
+    material.envMapIntensity = 0.9;
+    applyStorybookSoftToon(material, {
+      shadowTintHex: 0xead4b8,
+      toonMix: 0.22,
+      specScale: 0.9,
+      rimColorHex: 0xfff6dc,
+      rimStrength: 0.28,
+      rimPower: 2.6,
+      paperGrain: 0.0,
+    });
+    return;
+  }
+
+  // Soft pastel matte finish across fur, skin, hair, and fabrics (zero CGI plastic glare!)
+  const isSkinOrWhite =
+    name === 'kid_face' ||
+    name.startsWith('skin_') ||
+    name === 'fur_leg_white' ||
+    name === 'fur_white' ||
+    name === 'sock_white' ||
+    name === 'shirt_cream' ||
+    name === 'shoe_white';
+  const isHair = name.startsWith('hair_');
+  const isFur = name.startsWith('fur_');
+
+  // If this is a legacy UV-less fallback cat mesh without an embedded watercolor map,
+  // apply soft procedural fur color only (never noisy bumpMap!).
+  if (isFur && !material.map) {
+    material.map = getFurTexture();
+  }
+  material.bumpMap = null;
+  material.roughness = isHair ? 0.86 : 0.96;
+  material.metalness = 0;
+  material.envMapIntensity = isHair ? 0.18 : 0.12;
+
+  const shadowTintHex = isSkinOrWhite
+    ? 0xf7dbd6
+    : isHair
+      ? 0x8e727c
+      : isFur
+        ? 0xead6cc
+        : 0xe6d6de;
+
+  applyStorybookSoftToon(material, {
+    shadowTintHex,
+    toonMix: isSkinOrWhite ? 0.3 : isHair ? 0.44 : 0.38,
+    specScale: isHair ? 0.26 : 0.04,
+    rimColorHex: 0xfff5e2,
+    rimStrength: isFur ? 0.34 : isSkinOrWhite ? 0.18 : role === 'cat' ? 0.28 : 0.24,
+    rimPower: isFur ? 2.15 : 2.6,
+    paperGrain: isSkinOrWhite ? 0.016 : 0.024,
+  });
+}
+
 function styleSingleMaterial(
   material: THREE.MeshStandardMaterial,
   role: EnhanceRole,
 ): void {
+  if (role === 'cat' || role === 'kid') {
+    styleCharacterMaterial(material, role);
+    return;
+  }
+
   const name = (material.name || '').toLowerCase();
   const roleRim = ROLE_RIM[role];
 
@@ -734,8 +1051,8 @@ function styleSingleMaterial(
     material.bumpScale = name.startsWith('fur_') ? 0.016 : 0.009;
     material.roughness = name.startsWith('fur_') ? 0.9 : 0.88;
     material.metalness = 0;
-    rimStrength = Math.min(0.5, roleRim.strength + (role === 'cat' ? 0.04 : 0.05));
-    rimPower = role === 'cat' ? 2.0 : 2.5;
+    rimStrength = Math.min(0.5, roleRim.strength + 0.05);
+    rimPower = 2.5;
   } else if (name === 'sisal_tan') {
     if (!material.map) material.map = getFurTexture();
     material.bumpMap = getFurBumpTexture();
@@ -811,9 +1128,6 @@ function styleSingleMaterial(
     if (!Number.isFinite(material.metalness) || material.metalness < 0.15) {
       material.metalness = 0;
     }
-    if (role === 'cat') {
-      rimStrength = roleRim.strength + 0.02;
-    }
   }
 
   if (rimEnabled) {
@@ -824,17 +1138,61 @@ function styleSingleMaterial(
 
 export function enhanceModelMaterials(root: THREE.Object3D, role: EnhanceRole): void {
   const seen = new Set<THREE.Material>();
+  const isCharacter = role === 'cat' || role === 'kid';
+  const outlineTargets: Array<{ mesh: THREE.Mesh; thickness: number }> = [];
 
   root.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (!mesh.isMesh) return;
+    if (mesh.name === '__storybook_outline') return;
+
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    materials.forEach((entry) => {
-      if (!entry || seen.has(entry)) return;
+    let primaryMatName = '';
+    materials.forEach((entry, idx) => {
+      if (!entry) return;
+      if (idx === 0) primaryMatName = (entry.name || '').toLowerCase();
+      if (seen.has(entry)) return;
       seen.add(entry);
       const standard = entry as THREE.MeshStandardMaterial;
       if (!standard.isMeshStandardMaterial) return;
       styleSingleMaterial(standard, role);
     });
+
+    if (isCharacter) {
+      const isWhisker = primaryMatName.includes('whisker') || mesh.name.toLowerCase().includes('whisk');
+      // Prevent harsh dark pixelated self-shadow blotches across chibi faces, bangs, and plush fur
+      // while keeping soft shadows cast onto grass, wood floor, and dock.
+      mesh.receiveShadow = false;
+      mesh.castShadow = !isWhisker;
+
+      const hasOutline = mesh.children.some((c) => c.name === '__storybook_outline');
+      if (!hasOutline && mesh.geometry && shouldOutlineCharacterMesh(mesh, primaryMatName)) {
+        const isHair = primaryMatName.startsWith('hair_');
+        outlineTargets.push({
+          mesh,
+          thickness: isHair ? 0.0065 : role === 'cat' ? 0.0082 : 0.0072,
+        });
+      }
+    }
   });
+
+  if (outlineTargets.length > 0) {
+    const outlineMat = new THREE.MeshBasicMaterial({
+      color: role === 'cat' ? 0x745849 : 0x6f5146,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    for (const { mesh, thickness } of outlineTargets) {
+      const outlineGeo = buildSmoothOutlineGeometry(mesh.geometry, thickness);
+      const outlineMesh = new THREE.Mesh(outlineGeo, outlineMat);
+      outlineMesh.name = '__storybook_outline';
+      outlineMesh.castShadow = false;
+      outlineMesh.receiveShadow = false;
+      outlineMesh.renderOrder = -1;
+      outlineMesh.raycast = () => undefined;
+      mesh.add(outlineMesh);
+    }
+  }
 }

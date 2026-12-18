@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AccessoryId,
   AnswerSubmitResponse,
   GameBootstrapResponse,
   PetState,
@@ -11,11 +12,13 @@ import { soundEngine } from './audio/soundEngine';
 import { PurrIslandScene } from './scene/PurrIslandScene';
 import type { ReactionKind, SceneFocus, SceneReaction } from './scene/PurrIslandScene';
 import { MathFishingScene } from './scene/MathFishingScene';
+import { CozyRoomScene } from './scene/CozyRoomScene';
 import { KidHud, PetInteractBar } from './components/game/PetInteractBar';
 import type { PetAction } from './components/game/PetInteractBar';
 import { LearningModal } from './components/game/LearningModal';
 import type { LearningMode } from './components/game/LearningModal';
 import { ShopModal } from './components/game/ShopModal';
+import { VoicePickerModal } from './components/game/VoicePickerModal';
 import { ParentAdminModal } from './admin/ParentAdminModal';
 
 interface LearningSession {
@@ -28,9 +31,12 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [focus, setFocus] = useState<SceneFocus>('overview');
+  const [focusVersion, setFocusVersion] = useState(0);
   const [reaction, setReaction] = useState<SceneReaction | null>(null);
   const [learning, setLearning] = useState<LearningSession | null>(null);
+  const [roomOpen, setRoomOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
@@ -172,6 +178,20 @@ export const App: React.FC = () => {
     [busy, showToast, triggerReaction, updatePet],
   );
 
+  const handleEquipAccessory = useCallback(
+    async (accessoryId: AccessoryId) => {
+      try {
+        const response = await api.equipAccessory(accessoryId);
+        updatePet(response.pet);
+        soundEngine.playCoin();
+      } catch (caught) {
+        soundEngine.playGentleHint();
+        showToast(caught instanceof ApiError ? caught.message : '换装失败了，再试一次吧～');
+      }
+    },
+    [showToast, updatePet],
+  );
+
   /* --------------------------- landmarks ---------------------------- */
 
   const handleLandmarkClick = useCallback(
@@ -182,6 +202,22 @@ export const App: React.FC = () => {
 
       if (target === 'cat') {
         void handlePetAction('pet');
+        return;
+      }
+
+      if (target === 'room') {
+        if (launchTimer.current) window.clearTimeout(launchTimer.current);
+        launchTimer.current = window.setTimeout(() => {
+          setRoomOpen(true);
+        }, 320);
+        return;
+      }
+
+      if (target === 'shop') {
+        if (launchTimer.current) window.clearTimeout(launchTimer.current);
+        launchTimer.current = window.setTimeout(() => {
+          setShopOpen(true);
+        }, 280);
         return;
       }
 
@@ -273,11 +309,49 @@ export const App: React.FC = () => {
     );
   }
 
+  if (roomOpen) {
+    return (
+      <div className="app-shell">
+        <CozyRoomScene
+          pet={bootstrap.pet}
+          sound={soundEngine}
+          busy={busy}
+          onPetAction={handlePetAction}
+          onEquipAccessory={handleEquipAccessory}
+          onOpenShop={openShop}
+          onLaunchMath={() => {
+            setRoomOpen(false);
+            openLearning('math', 'normal');
+          }}
+          onClose={() => {
+            setRoomOpen(false);
+            setFocus('overview');
+            void loadBootstrap(true);
+          }}
+        />
+        {shopOpen && (
+          <ShopModal
+            pet={bootstrap.pet}
+            catalog={bootstrap.shopCatalog}
+            sound={soundEngine}
+            onClose={() => {
+              setShopOpen(false);
+              void loadBootstrap(true);
+            }}
+            onPetUpdate={updatePet}
+            onToast={showToast}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <PurrIslandScene
         pet={bootstrap.pet}
         focus={focus}
+        focusVersion={focusVersion}
         reaction={reaction}
         onLandmarkClick={handleLandmarkClick}
       />
@@ -289,8 +363,26 @@ export const App: React.FC = () => {
           todayGoalText={bootstrap.todayGoalText}
           soundOn={soundOn}
           onToggleSound={toggleSound}
+          onOpenVoicePicker={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setVoicePickerOpen(true);
+          }}
           onOpenAdmin={() => setAdminOpen(true)}
         />
+
+        <button
+          type="button"
+          className="enter-room-btn"
+          onClick={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setRoomOpen(true);
+          }}
+          title="进入小朋友与小狸的温馨小屋"
+        >
+          🏡 进屋玩
+        </button>
 
         <button
           type="button"
@@ -298,6 +390,7 @@ export const App: React.FC = () => {
           onClick={() => {
             soundEngine.playClick();
             setFocus('overview');
+            setFocusVersion((v) => v + 1);
           }}
           title="看看整座小岛"
         >
@@ -349,6 +442,13 @@ export const App: React.FC = () => {
           }}
           onPetUpdate={updatePet}
           onToast={showToast}
+        />
+      )}
+
+      {voicePickerOpen && (
+        <VoicePickerModal
+          onClose={() => setVoicePickerOpen(false)}
+          onVoiceChanged={(msg) => showToast(msg)}
         />
       )}
 

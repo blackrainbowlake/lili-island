@@ -1,0 +1,396 @@
+/* ===================================================================== */
+/* CozyRoomScene — 小朋友与小狸的 3D 温馨互动房间                        */
+/* ===================================================================== */
+
+.cr-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(180deg, #fff3df 0%, #f5dfc2 100%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cr-canvas-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.cr-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Loading screen ----------------------------------------------------- */
+.cr-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 248, 232, 0.94), rgba(244, 221, 194, 0.96));
+  backdrop-filter: blur(8px);
+}
+
+.cr-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 36px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 20px 50px rgba(105, 67, 32, 0.16);
+  color: #5b3b22;
+  min-width: 260px;
+}
+
+.cr-loading-emoji {
+  font-size: 42px;
+  animation: cr-bounce 1.2s ease-in-out infinite;
+}
+
+.cr-loading-bar {
+  width: 210px;
+  height: 10px;
+  border-radius: 999px;
+  background: #f3e4d2;
+  overflow: hidden;
+}
+
+.cr-loading-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff9d5c, #ff6d7a);
+  transition: width 0.25s ease;
+}
+
+/* Top bar ------------------------------------------------------------ */
+.cr-topbar {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.cr-topbar > * {
+  pointer-events: auto;
+}
+
+.cr-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  background: rgba(255, 250, 242, 0.92);
+  color: #5a3920;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(72, 46, 20, 0.14);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.cr-back-btn:hover {
+  transform: translateY(-2px);
+  background: #ffffff;
+}
+
+.cr-room-badge {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 24px rgba(72, 46, 20, 0.12);
+  color: #5b3b22;
+}
+
+.cr-room-title {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.cr-stat-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cr-stat-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff3df;
+  color: #7c4d20;
+}
+
+.cr-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cr-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 248, 224, 0.92);
+  color: #6b451c;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(72, 46, 20, 0.14);
+  transition: transform 0.16s ease;
+}
+
+.cr-mode-btn.night {
+  background: rgba(46, 54, 96, 0.9);
+  color: #ffe9a8;
+  border-color: rgba(255, 233, 168, 0.45);
+}
+
+.cr-mode-btn:hover {
+  transform: translateY(-2px);
+}
+
+/* Floating speech bubble & hotspot hint ------------------------------ */
+.cr-speech-toast {
+  position: absolute;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid #ffd59e;
+  box-shadow: 0 12px 28px rgba(96, 58, 24, 0.16);
+  color: #5b3b22;
+  font-size: 15px;
+  font-weight: 700;
+  max-width: min(560px, 90vw);
+  animation: cr-pop 0.25s ease;
+}
+
+.cr-hotspot-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.cr-hotspot-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 251, 244, 0.88);
+  color: #5a3920;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(64, 38, 16, 0.16);
+  pointer-events: auto;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.2s ease, background 0.15s ease;
+}
+
+.cr-hotspot-pin:hover {
+  background: #ffffff;
+}
+
+/* Wardrobe quick-equip drawer ---------------------------------------- */
+.cr-wardrobe-card {
+  position: absolute;
+  right: 18px;
+  top: 76px;
+  z-index: 20;
+  width: 248px;
+  padding: 16px;
+  border-radius: 22px;
+  background: rgba(255, 252, 247, 0.96);
+  border: 2px solid rgba(255, 214, 168, 0.9);
+  box-shadow: 0 18px 38px rgba(72, 46, 20, 0.18);
+  color: #5b3b22;
+}
+
+.cr-wardrobe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.cr-wardrobe-close {
+  border: none;
+  background: #f6e7d4;
+  color: #6b4623;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.cr-wardrobe-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cr-acc-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 16px;
+  border: 2px solid #f0dfc8;
+  background: #fffaf2;
+  color: #5a3920;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.cr-acc-btn.active {
+  border-color: #ff8a5b;
+  background: #fff0e5;
+  box-shadow: 0 4px 12px rgba(255, 138, 91, 0.2);
+}
+
+.cr-acc-btn.locked {
+  opacity: 0.62;
+}
+
+.cr-acc-btn:hover {
+  transform: translateY(-2px);
+}
+
+/* Bottom interactive dock -------------------------------------------- */
+.cr-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 26px;
+  background: rgba(255, 252, 246, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 14px 36px rgba(72, 46, 20, 0.18);
+  backdrop-filter: blur(10px);
+  max-width: min(94vw, 820px);
+}
+
+.cr-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 15px;
+  border-radius: 18px;
+  border: 2px solid #f3e2cc;
+  background: #ffffff;
+  color: #59381f;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.cr-action-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #ffad66;
+  box-shadow: 0 6px 14px rgba(176, 108, 42, 0.16);
+}
+
+.cr-action-btn.active {
+  background: #fff1dc;
+  border-color: #ff9c54;
+}
+
+.cr-action-btn.primary {
+  background: linear-gradient(135deg, #ff9d5c, #ff7076);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.cr-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cr-tip-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(66, 44, 24, 0.58);
+  color: #fffaf0;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@keyframes cr-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes cr-pop {
+  from { opacity: 0; transform: translate(-50%, -6px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@media (max-width: 720px) {
+  .cr-room-badge {
+    display: none;
+  }
+  .cr-tip-hint {
+    display: none;
+  }
+  .cr-action-btn {
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+}

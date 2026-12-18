@@ -14,13 +14,39 @@ export interface SoundEngineSettings {
   ttsRate: number;
   enabled: boolean;
   volume: number;
+  preferNeural: boolean;
+  neuralVoiceZh: string;
+  neuralVoiceEn: string;
 }
+
+const VOICE_STORAGE_KEY = 'purr_island_neural_voices_v1';
+
+function readStoredVoices(): { zh: string; en: string } {
+  const defaults = { zh: 'zh-CN-XiaoyiNeural', en: 'en-US-AnaNeural' };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(VOICE_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as { zh?: string; en?: string };
+    return {
+      zh: typeof parsed.zh === 'string' && parsed.zh ? parsed.zh : defaults.zh,
+      en: typeof parsed.en === 'string' && parsed.en ? parsed.en : defaults.en,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+const initialVoices = readStoredVoices();
 
 const DEFAULT_SETTINGS: SoundEngineSettings = {
   ttsMode: 'browser',
-  ttsRate: 0.92,
+  ttsRate: 0.94,
   enabled: true,
-  volume: 0.75,
+  volume: 0.78,
+  preferNeural: true,
+  neuralVoiceZh: initialVoices.zh,
+  neuralVoiceEn: initialVoices.en,
 };
 
 const ZH_VOICE_HINTS = [
@@ -378,12 +404,80 @@ export class SoundEngine {
   /* Speech                                                            */
   /* ---------------------------------------------------------------- */
 
+  setNeuralVoice(lang: 'zh-CN' | 'en-US', voiceId: string): void {
+    if (lang === 'en-US') {
+      this.settings.neuralVoiceEn = voiceId;
+    } else {
+      this.settings.neuralVoiceZh = voiceId;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          VOICE_STORAGE_KEY,
+          JSON.stringify({ zh: this.settings.neuralVoiceZh, en: this.settings.neuralVoiceEn }),
+        );
+      } catch {
+        /* ignore storage errors */
+      }
+    }
+  }
+
+  previewNeuralVoice(
+    voiceId: string,
+    lang: 'zh-CN' | 'en-US',
+    sampleText: string,
+    rateOverride?: number,
+  ): void {
+    const trimmed = sampleText.trim();
+    if (!trimmed) return;
+    const token = (this.speakToken += 1);
+    this.stopPlayback();
+    const rate = clamp(rateOverride ?? this.settings.ttsRate, 0.65, 1.3);
+    api
+      .synthesizeNeuralSpeech(trimmed, lang, voiceId, rate)
+      .then((blob) => {
+        if (token !== this.speakToken) return;
+        if (blob) {
+          this.playBlob(blob);
+        } else {
+          this.speakWithBrowser(trimmed, lang, rate);
+        }
+      })
+      .catch(() => {
+        if (token === this.speakToken) this.speakWithBrowser(trimmed, lang, rate);
+      });
+  }
+
   speak(text: string, lang: 'zh-CN' | 'en-US', options?: { rate?: number }): void {
     const trimmed = text.trim();
     if (!trimmed || !this.settings.enabled) return;
 
     const token = (this.speakToken += 1);
     this.stopPlayback();
+
+    const rate = clamp(options?.rate ?? this.settings.ttsRate, 0.65, 1.3);
+    const neuralVoice =
+      lang === 'en-US' ? this.settings.neuralVoiceEn : this.settings.neuralVoiceZh;
+
+    const tryNeuralOrBrowser = () => {
+      if (!this.settings.preferNeural) {
+        this.speakWithBrowser(trimmed, lang, rate);
+        return;
+      }
+      api
+        .synthesizeNeuralSpeech(trimmed, lang, neuralVoice, rate)
+        .then((blob) => {
+          if (token !== this.speakToken) return;
+          if (blob) {
+            this.playBlob(blob);
+          } else {
+            this.speakWithBrowser(trimmed, lang, rate);
+          }
+        })
+        .catch(() => {
+          if (token === this.speakToken) this.speakWithBrowser(trimmed, lang, rate);
+        });
+    };
 
     if (this.settings.ttsMode === 'ai_tts') {
       api
@@ -393,16 +487,16 @@ export class SoundEngine {
           if (blob) {
             this.playBlob(blob);
           } else {
-            this.speakWithBrowser(trimmed, lang, options?.rate);
+            tryNeuralOrBrowser();
           }
         })
         .catch(() => {
-          if (token === this.speakToken) this.speakWithBrowser(trimmed, lang, options?.rate);
+          if (token === this.speakToken) tryNeuralOrBrowser();
         });
       return;
     }
 
-    this.speakWithBrowser(trimmed, lang, options?.rate);
+    tryNeuralOrBrowser();
   }
 
   stopSpeaking(): void {

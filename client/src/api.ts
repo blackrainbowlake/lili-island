@@ -146,6 +146,22 @@ export interface TtsSpeakRequest {
   lang: 'zh-CN' | 'en-US';
 }
 
+export interface NeuralVoiceOption {
+  id: string;
+  name: string;
+  tag: string;
+  desc: string;
+  emoji: string;
+  lang: 'zh-CN' | 'en-US';
+  sampleText: string;
+}
+
+export interface NeuralVoicesResponse {
+  defaultZh: string;
+  defaultEn: string;
+  voices: NeuralVoiceOption[];
+}
+
 export interface CustomCatModelStatus {
   exists: boolean;
   sizeBytes: number;
@@ -211,6 +227,32 @@ export const api = {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify({ text, lang } satisfies TtsSpeakRequest),
+      });
+    } catch {
+      return null;
+    }
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('audio')) return null;
+    return res.blob();
+  },
+
+  getNeuralVoices(): Promise<NeuralVoicesResponse> {
+    return get<NeuralVoicesResponse>('/api/tts/voices');
+  },
+
+  async synthesizeNeuralSpeech(
+    text: string,
+    lang: 'zh-CN' | 'en-US',
+    voice?: string,
+    rate?: number,
+  ): Promise<Blob | null> {
+    let res: Response;
+    try {
+      res = await fetch('/api/tts/neural', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ text, lang, voice, rate }),
       });
     } catch {
       return null;

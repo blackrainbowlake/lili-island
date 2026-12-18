@@ -322,26 +322,26 @@ function computeFishSlots(
   count: number,
   halfWidth: number,
 ): Array<{ x: number; z: number }> {
-  const maxX = Math.min(3.75, Math.max(1.05, halfWidth * 0.76));
-  if (count <= 1) return [{ x: 0, z: 4.1 }];
+  const maxX = Math.min(3.45, Math.max(1.05, halfWidth * 0.72));
+  if (count <= 1) return [{ x: 0, z: 4.15 }];
   if (count === 2) {
     return [
-      { x: -maxX * 0.78, z: 3.85 },
-      { x: maxX * 0.78, z: 3.85 },
+      { x: -maxX * 0.74, z: 3.95 },
+      { x: maxX * 0.74, z: 4.15 },
     ];
   }
   if (count === 3) {
     return [
-      { x: -maxX, z: 3.7 },
-      { x: 0, z: 4.45 },
-      { x: maxX, z: 3.7 },
+      { x: -maxX * 0.92, z: 3.8 },
+      { x: 0, z: 4.65 },
+      { x: maxX * 0.92, z: 3.8 },
     ];
   }
   return [
-    { x: -maxX, z: 3.55 },
-    { x: -maxX * 0.36, z: 4.55 },
-    { x: maxX * 0.36, z: 4.55 },
-    { x: maxX, z: 3.55 },
+    { x: -maxX * 0.96, z: 3.75 },
+    { x: -maxX * 0.34, z: 4.75 },
+    { x: maxX * 0.34, z: 4.75 },
+    { x: maxX * 0.96, z: 3.75 },
   ];
 }
 
@@ -1385,21 +1385,22 @@ export const MathFishingScene: React.FC<MathFishingSceneProps> = ({
         enhanceModelMaterials(fishScene, 'decor');
         const scale = 1.35;
         fishScene.scale.setScalar(scale);
-        const slot = slots[index] ?? { x: 0, z: 4.0 };
-        const yaw = index % 2 === 0 ? -0.32 : Math.PI + 0.32;
-        fishScene.position.set(slot.x, 0.24, slot.z);
-        fishScene.rotation.set(0, yaw, 0);
+        const slot = slots[index] ?? { x: 0, z: 4.15 };
+        // baseYaw stores loop direction (+1 clockwise / -1 counter-clockwise)
+        const loopDir = index % 2 === 0 ? 1 : -1;
+        fishScene.position.set(slot.x, 0.03, slot.z);
+        fishScene.rotation.set(0, loopDir > 0 ? 0 : Math.PI, 0);
         fishGroup.add(fishScene);
         fishEntries.push({
           optionId: option.id,
           object: fishScene,
-          base: new THREE.Vector3(slot.x, 0.24, slot.z),
+          base: new THREE.Vector3(slot.x, 0.03, slot.z),
           baseScale: scale,
-          baseYaw: yaw,
-          phase: index * 1.37 + 0.5,
-          speed: 0.85 + index * 0.11,
-          swayX: Math.min(0.32, 0.16 + index * 0.04),
-          swayZ: 0.16,
+          baseYaw: loopDir,
+          phase: index * 1.65 + 0.4,
+          speed: 0.72 + (index % 3) * 0.12,
+          swayX: 0.48 + (index % 2) * 0.14,
+          swayZ: 0.24 + (index % 2) * 0.08,
           state: 'idle',
           wrongT: 0,
           wrongDir: new THREE.Vector3(),
@@ -1724,7 +1725,7 @@ export const MathFishingScene: React.FC<MathFishingSceneProps> = ({
       kidScene.scale.setScalar(1);
       kidScene.updateMatrixWorld(true);
       enableShadows(kidScene);
-      enhanceModelMaterials(kidScene, 'cat');
+      enhanceModelMaterials(kidScene, 'kid');
 
       const wrapper = new THREE.Group();
       wrapper.name = 'kid_root';
@@ -1943,7 +1944,8 @@ export const MathFishingScene: React.FC<MathFishingSceneProps> = ({
       fish.state = 'wrong';
       fish.wrongT = 0;
       const dirX = fish.base.x >= 0 ? 1 : -1;
-      fish.wrongDir.set(dirX, 0, -0.55).normalize();
+      // Flee strictly seaward (+Z) away from the pier and shore.
+      fish.wrongDir.set(dirX * 0.75, 0, 0.85).normalize();
       spawnBurst(
         'splash',
         new THREE.Vector3(fish.object.position.x, 0.14, fish.object.position.z),
@@ -2192,31 +2194,41 @@ export const MathFishingScene: React.FC<MathFishingSceneProps> = ({
 
     /* Per-frame updates -------------------------------------------- */
     const updateFish = (dt: number, t: number): void => {
+      const minWaterZ = pierFrontZ + 1.55;
       for (const fish of fishEntries) {
         if (fish.state === 'idle') {
-          const phase = t * fish.speed + fish.phase;
-          fish.object.position.set(
-            fish.base.x + Math.sin(phase) * fish.swayX,
-            0.24 + Math.sin(phase * 1.6) * 0.06,
-            fish.base.z + Math.cos(phase * 0.8) * fish.swayZ,
-          );
+          const dir = fish.baseYaw >= 0 ? 1 : -1;
+          const angle = (t * fish.speed + fish.phase) * dir;
+          const px = fish.base.x + Math.cos(angle) * fish.swayX;
+          const pz = Math.max(minWaterZ, fish.base.z + Math.sin(angle) * fish.swayZ);
+          const py = 0.03 + Math.sin(t * 2.3 + fish.phase) * 0.035;
+          // Velocity tangent along elliptical loop; fish.glb nose points along +X.
+          const vx = -Math.sin(angle) * fish.swayX * dir;
+          const vz = Math.cos(angle) * fish.swayZ * dir;
+          const heading = Math.atan2(-vz, vx);
+          const tailWag = Math.sin(t * 6.2 + fish.phase) * 0.13;
+          fish.object.position.set(px, py, pz);
           fish.object.rotation.set(
             0,
-            fish.baseYaw + Math.sin(phase) * 0.22,
-            Math.sin(phase * 1.7) * 0.08,
+            heading + tailWag,
+            Math.sin(t * 2.6 + fish.phase) * 0.07,
           );
           fish.object.scale.setScalar(fish.baseScale);
           fish.object.visible = true;
         } else if (fish.state === 'wrong') {
           fish.wrongT = Math.min(1, fish.wrongT + dt * 1.9);
           const eased = easeInOutCubic(fish.wrongT);
+          const fleeHeading = Math.atan2(-fish.wrongDir.z, fish.wrongDir.x);
           fish.object.position.set(
-            fish.base.x + fish.wrongDir.x * eased * 1.35,
-            0.24 - eased * 0.85,
-            fish.base.z + fish.wrongDir.z * eased * 1.1,
+            fish.base.x + fish.wrongDir.x * eased * 1.65,
+            0.03 - eased * 0.82,
+            Math.max(minWaterZ, fish.base.z + fish.wrongDir.z * eased * 1.45),
           );
-          fish.object.rotation.y = fish.baseYaw + eased * 2.4;
-          fish.object.rotation.z = -eased * 0.5;
+          fish.object.rotation.set(
+            0,
+            fleeHeading + Math.sin(t * 18) * 0.2,
+            -eased * 0.45,
+          );
           fish.object.scale.setScalar(fish.baseScale * (1 - eased * 0.35));
           if (fish.wrongT >= 1) fish.object.visible = false;
         }

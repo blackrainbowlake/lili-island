@@ -82,20 +82,21 @@ void main() {
   float radial = length(p);
 
   // --------------------------------------------- depth color ramp
-  float depthShallow = smoothstep(0.0, 3.4, shore);
-  float depthMid = smoothstep(3.0, 17.0, shore);
+  float depthScale = max(1.0, uIslandScale * 0.72);
+  float depthShallow = smoothstep(0.0, 3.8 * depthScale, shore);
+  float depthMid = smoothstep(3.4 * depthScale, 19.0 * depthScale, shore);
   vec3 waterColor = mix(uShallow, uMid, depthShallow);
   waterColor = mix(waterColor, uFar, depthMid);
 
   // Seamless horizon blend into the soft daytime sky.
-  float horizonMix = smoothstep(22.0, 62.0, radial);
+  float horizonMix = smoothstep(26.0 * depthScale, 72.0 * depthScale, radial);
   waterColor = mix(waterColor, uHorizon, horizonMix);
 
   // Soft drifting caustic shimmer over the shallows/mid water.
   float causticA = sin(p.x * 1.15 + t * 0.82 + sin(p.y * 0.7 + t * 0.4) * 1.1);
   float causticB = sin(p.y * 1.32 - t * 0.94 + sin(p.x * 0.62 - t * 0.5) * 1.1);
   float caustic = causticA * causticB;
-  float causticMask = 1.0 - smoothstep(10.0, 38.0, radial);
+  float causticMask = 1.0 - smoothstep(14.0 * depthScale, 46.0 * depthScale, radial);
   waterColor += uShallow * ((caustic * 0.5 + 0.5) * 0.08) * causticMask;
 
   // --------------------------------------------- shoreline foam
@@ -128,13 +129,13 @@ void main() {
   float sparkleField = valueNoise(p * 3.15 + vec2(t * 0.32, -t * 0.21));
   float sparkleFlicker = 0.5 + 0.5 * sin(t * 2.3 + p.x * 3.1 + p.y * 2.4);
   float glint = smoothstep(0.78, 0.93, sparkleField) * smoothstep(0.15, 0.85, caustic) * sparkleFlicker;
-  glint *= (1.0 - smoothstep(9.0, 40.0, radial)) * coastMask;
+  glint *= (1.0 - smoothstep(12.0 * depthScale, 48.0 * depthScale, radial)) * coastMask;
   waterColor += uSun * glint * 0.7;
 
   // Slight extra specular-like lift on wave crests far out (kept subtle).
   waterColor += uFar * smoothstep(0.05, 0.12, vWave) * 0.05 * (1.0 - horizonMix);
 
-  float alpha = mix(0.9, 1.0, smoothstep(1.0, 26.0, radial));
+  float alpha = mix(0.9, 1.0, smoothstep(1.0, 32.0 * depthScale, radial));
   alpha = mix(alpha, 1.0, foamAmount * 0.75);
 
   gl_FragColor = vec4(waterColor, alpha);
@@ -151,7 +152,7 @@ export interface IslandWater {
 }
 
 export function createIslandWater(islandRadius = 6.45): IslandWater {
-  const geometry = new THREE.PlaneGeometry(140, 140, 96, 96);
+  const geometry = new THREE.PlaneGeometry(280, 280, 128, 128);
   geometry.rotateX(-Math.PI / 2);
 
   const uniforms = {

@@ -35,6 +35,12 @@ import {
   syncExternalSource,
 } from './providers.js';
 import { SHOP_CATALOG } from './shop.js';
+import {
+  DEFAULT_NEURAL_VOICE_EN,
+  DEFAULT_NEURAL_VOICE_ZH,
+  NEURAL_VOICE_CATALOG,
+  synthesizeNeuralSpeech,
+} from './neural-tts.js';
 
 /** createApp 的返回值：Express 应用 + 数据库句柄，便于测试直接操作与关闭。 */
 export interface PurrApp {
@@ -181,6 +187,40 @@ export function createApp(dbPath?: string): PurrApp {
   });
 
   /* -------------------------------- TTS -------------------------------- */
+
+  app.get('/api/tts/voices', (_req: Request, res: Response) => {
+    res.json({
+      defaultZh: DEFAULT_NEURAL_VOICE_ZH,
+      defaultEn: DEFAULT_NEURAL_VOICE_EN,
+      voices: NEURAL_VOICE_CATALOG,
+    });
+  });
+
+  app.post('/api/tts/neural', async (req: Request, res: Response) => {
+    try {
+      const body = asRecord(req.body);
+      const text = readString(body.text).trim();
+      const lang = readString(body.lang) === 'en-US' ? 'en-US' : 'zh-CN';
+      const voice = readString(body.voice).trim() || undefined;
+      const rawRate = Number(body.rate);
+      const rate = Number.isFinite(rawRate) ? rawRate : 0.95;
+      if (!text) {
+        res.status(400).json({ error: '缺少要朗读的 text' });
+        return;
+      }
+
+      const buffer = await synthesizeNeuralSpeech({ text, lang, voice, rate });
+      if (!buffer.length) {
+        res.status(503).json({ fallback: 'browser', message: '神经网络语音暂时不可用，已切换浏览器语音' });
+        return;
+      }
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch {
+      res.status(503).json({ fallback: 'browser', message: '神经网络语音暂时不可用，已切换浏览器语音' });
+    }
+  });
 
   app.post('/api/tts/speak', async (req: Request, res: Response, next: NextFunction) => {
     try {

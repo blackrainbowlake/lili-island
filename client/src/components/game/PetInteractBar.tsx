@@ -28,6 +28,7 @@ export interface KidHudProps {
   todayGoalText: string;
   soundOn: boolean;
   onToggleSound: () => void;
+  onOpenVoicePicker?: () => void;
   onOpenAdmin: () => void;
 }
 
@@ -75,6 +76,7 @@ export const KidHud: React.FC<KidHudProps> = ({
   todayGoalText,
   soundOn,
   onToggleSound,
+  onOpenVoicePicker,
   onOpenAdmin,
 }) => {
   const totalToday = (Object.keys(dailyProgress) as Subject[]).reduce(
@@ -153,6 +155,17 @@ export const KidHud: React.FC<KidHudProps> = ({
         >
           {soundOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
         </button>
+        {onOpenVoicePicker && (
+          <button
+            type="button"
+            className="hud-voice-btn"
+            onClick={onOpenVoicePicker}
+            title="切换伴学声音与试听音色"
+          >
+            <span aria-hidden="true">🎙️</span>
+            <span>换声音</span>
+          </button>
+        )}
         <button type="button" className="hud-admin-btn" onClick={onOpenAdmin} title="家长后台">
           <Lock size={15} strokeWidth={2.6} />
           <span>家长后台</span>

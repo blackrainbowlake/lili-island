@@ -473,15 +473,26 @@ export class PurrDb {
       );
     }
 
-    // 内置题库只在首次启动时灌入，之后家长的增删改不会被覆盖。
-    if (!this.getAppState('seeded_builtin_v1')) {
+    // 内置题库迁移：升级至「2024–2025 新人教版五星学霸同步题库（240 题）」
+    // 只替换内置题源（src_builtin_g1），完全保留孩子进度、金币与家长自建/AI/外部题目。
+    if (!this.getAppState('seeded_builtin_v2_renjiao_5star')) {
       const transaction = () => {
+        this.db
+          .prepare('UPDATE question_sources SET name = ? WHERE id = ?')
+          .run(BUILTIN_SOURCE_NAME, BUILTIN_SOURCE_ID);
+        this.db.prepare('DELETE FROM questions WHERE source_id = ?').run(BUILTIN_SOURCE_ID);
         for (const question of SEED_GRADE1_QUESTIONS) {
-          this.upsertQuestionRow(question, { overwrite: false });
+          this.upsertQuestionRow(question, { overwrite: true });
         }
+        // 清理已不存在的旧内置错题孤儿记录，避免错题本出现空壳条目
+        this.db
+          .prepare('DELETE FROM mistakes WHERE question_id NOT IN (SELECT id FROM questions)')
+          .run();
       };
       this.runInTransaction(transaction);
-      this.setAppState('seeded_builtin_v1', new Date().toISOString());
+      const stamp = new Date().toISOString();
+      this.setAppState('seeded_builtin_v1', stamp);
+      this.setAppState('seeded_builtin_v2_renjiao_5star', stamp);
     }
   }
 

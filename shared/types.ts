@@ -23,6 +23,12 @@ export type SnackId = 'dried_fish' | 'cat_can' | 'catnip_treat';
 
 export type TtsMode = 'browser' | 'ai_tts';
 
+export type QuestionPace = 'fast' | 'medium' | 'think';
+
+export type ArcadeGameId = 'fishing' | 'lilypad_bridge' | 'snack_merge' | 'fish_defense';
+
+export type CompanionId = 'crab_buddy' | 'seagull_buddy' | 'turtle_buddy' | 'starfish_buddy';
+
 export interface VisualCue {
   kind: 'rods' | 'clock' | 'shape' | 'emoji_card' | 'pinyin' | 'poem' | 'phonics' | 'ten_frame';
   data: Record<string, string | number | boolean | string[]>;
@@ -49,6 +55,7 @@ export interface QuestionItem {
   hint: string;
   explanation?: string;
   knowledgeTag: string;
+  pace?: QuestionPace;
   visualCue?: VisualCue | null;
   sourceId: string;
   sourceType?: QuestionSourceType;
@@ -94,6 +101,34 @@ export interface PetState {
   totalCorrect: number;
   gardenGrowth: number; // 0..6 visible crop blooms
   harborLights: number; // 0..6 harbor glow level
+  mysteryEggs?: number; // unhatched eggs waiting or incubating
+  eggProgress?: number; // 0..5 correct answers toward next hatch
+  companions?: CompanionId[]; // unlocked island companions
+  activeCompanion?: CompanionId | null;
+}
+
+export interface EggHatchEvent {
+  eggProgress: number;
+  eggTarget: number;
+  hatchedCompanion?: CompanionId;
+  bonusSnack?: SnackId;
+  message?: string;
+}
+
+export interface ArcadeChestRequest {
+  gameId: ArcadeGameId;
+  subject: Subject;
+  score?: number;
+  perfectStreak?: number;
+}
+
+export interface ArcadeChestResponse {
+  coins: number;
+  intimacy: number;
+  eggsAwarded: number;
+  bonusSnack?: SnackId;
+  message: string;
+  pet: PetState;
 }
 
 export interface ShopCatalogItem {
@@ -179,6 +214,7 @@ export interface AnswerSubmitResponse {
   } | null;
   pet: PetState;
   dailyProgress: Record<Subject, SubjectDailyProgress>;
+  eggEvent?: EggHatchEvent | null;
 }
 
 export interface MistakeRecord {

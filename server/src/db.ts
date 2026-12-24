@@ -7,7 +7,11 @@ import type {
   AccessoryId,
   AnswerSubmitRequest,
   AnswerSubmitResponse,
+  ArcadeChestRequest,
+  ArcadeChestResponse,
+  CompanionId,
   DecorId,
+  EggHatchEvent,
   ImportQuestionsResponse,
   LearningStatsResponse,
   MistakeRecord,
@@ -25,6 +29,7 @@ import type {
   SubjectDailyProgress,
   VisualCue,
 } from '../../shared/types.js';
+import { COMPANION_CATALOG, COMPANION_IDS } from '../../shared/questionPace.js';
 import { SHOP_CATALOG, getShopItem } from './shop.js';
 import {
   BUILTIN_SOURCE_ID,
@@ -176,6 +181,10 @@ export function defaultPetState(): PetState {
     totalCorrect: 0,
     gardenGrowth: 1,
     harborLights: 1,
+    mysteryEggs: 1,
+    eggProgress: 0,
+    companions: [],
+    activeCompanion: null,
   };
 }
 
@@ -583,6 +592,16 @@ export class PurrDb {
       totalCorrect: num('totalCorrect', base.totalCorrect),
       gardenGrowth: num('gardenGrowth', base.gardenGrowth),
       harborLights: num('harborLights', base.harborLights),
+      mysteryEggs: num('mysteryEggs', base.mysteryEggs ?? 1),
+      eggProgress: num('eggProgress', base.eggProgress ?? 0),
+      companions: arr<CompanionId>('companions', base.companions ?? []).filter((id) =>
+        COMPANION_IDS.includes(id),
+      ),
+      activeCompanion:
+        typeof stored.activeCompanion === 'string' &&
+        COMPANION_IDS.includes(stored.activeCompanion as CompanionId)
+          ? (stored.activeCompanion as CompanionId)
+          : null,
     };
   }
 
@@ -598,6 +617,15 @@ export class PurrDb {
       harborLights: clamp(Math.round(pet.harborLights), 0, 6),
       streakDays: Math.max(1, Math.round(pet.streakDays)),
       totalCorrect: Math.max(0, Math.round(pet.totalCorrect)),
+      mysteryEggs: clamp(Math.round(pet.mysteryEggs ?? 0), 0, 99),
+      eggProgress: clamp(Math.round(pet.eggProgress ?? 0), 0, 5),
+      companions: Array.from(new Set(pet.companions ?? [])).filter((id) =>
+        COMPANION_IDS.includes(id),
+      ),
+      activeCompanion:
+        pet.activeCompanion && COMPANION_IDS.includes(pet.activeCompanion)
+          ? pet.activeCompanion
+          : null,
     };
     this.db
       .prepare(
@@ -1393,8 +1421,12 @@ export class PurrDb {
       at: now,
     });
 
+    let eggEvent: EggHatchEvent | null = null;
+
     const pet = this.updatePet((current) => {
       if (correct) {
+        const crabBonus = current.activeCompanion === 'crab_buddy' ? 1 : 0;
+        coins += crabBonus;
         current.coins += coins;
         current.intimacy += intimacy;
         current.mood = clamp(current.mood + mood, 0, 100);
@@ -1404,6 +1436,44 @@ export class PurrDb {
           current.gardenGrowth = clamp(current.gardenGrowth + 1, 0, 6);
         } else if (question.subject === 'english') {
           current.harborLights = clamp(current.harborLights + 1, 0, 6);
+        }
+
+        const eggs = current.mysteryEggs ?? 0;
+        if (eggs > 0) {
+          const nextProgress = (current.eggProgress ?? 0) + 1;
+          if (nextProgress >= 5) {
+            current.mysteryEggs = Math.max(0, eggs - 1);
+            current.eggProgress = 0;
+            const owned = new Set(current.companions ?? []);
+            const locked = COMPANION_IDS.filter((id) => !owned.has(id));
+            if (locked.length > 0) {
+              const hatched = locked[0]!;
+              current.companions = [...owned, hatched];
+              if (!current.activeCompanion) current.activeCompanion = hatched;
+              const info = COMPANION_CATALOG.find((c) => c.id === hatched);
+              eggEvent = {
+                eggProgress: 5,
+                eggTarget: 5,
+                hatchedCompanion: hatched,
+                message: `咔嚓！神秘海岛蛋破壳啦，${info?.emoji ?? '🐾'} ${info?.name ?? '新伙伴'}加入呼噜岛！`,
+              };
+            } else {
+              current.snacks.cat_can = (current.snacks.cat_can ?? 0) + 1;
+              current.intimacy += 12;
+              eggEvent = {
+                eggProgress: 5,
+                eggTarget: 5,
+                bonusSnack: 'cat_can',
+                message: '咔嚓！彩蛋开出了一罐豪华猫罐头，小狸开心坏啦！',
+              };
+            }
+          } else {
+            current.eggProgress = nextProgress;
+            eggEvent = {
+              eggProgress: nextProgress,
+              eggTarget: 5,
+            };
+          }
         }
       } else {
         current.mood = clamp(current.mood - 2, 0, 100);
@@ -1428,6 +1498,7 @@ export class PurrDb {
       pet,
       dailyProgress,
       stageChanged: stageChanged ?? null,
+      eggEvent,
     };
     if (!correct) {
       response.hint = question.hint || '再仔细看看，答案就藏在题目里。';
@@ -1695,6 +1766,62 @@ export class PurrDb {
     });
 
     return { importedCount, skippedCount, errors };
+  }
+
+  claimArcadeChest(request: ArcadeChestRequest): ArcadeChestResponse {
+    const validGames = ['fishing', 'lilypad_bridge', 'snack_merge', 'fish_defense'];
+    if (!validGames.includes(request.gameId)) {
+      throw new HttpError(400, '不支持的小游戏类型');
+    }
+    if (!isSubject(request.subject)) {
+      throw new HttpError(400, 'subject 必须是 math / chinese / english');
+    }
+
+    const streakBonus = Math.min(15, Math.max(0, Math.round(request.perfectStreak ?? 0)) * 2);
+    const coins = 24 + streakBonus;
+    const intimacy = 18;
+    const eggsAwarded = 1;
+    let bonusSnack: SnackId | undefined;
+
+    const pet = this.updatePet((current) => {
+      current.coins += coins;
+      current.intimacy += intimacy;
+      current.mood = clamp(current.mood + 10, 0, 100);
+      current.mysteryEggs = clamp((current.mysteryEggs ?? 0) + eggsAwarded, 0, 99);
+      if (current.activeCompanion === 'starfish_buddy') {
+        bonusSnack = 'dried_fish';
+        current.snacks.dried_fish = (current.snacks.dried_fish ?? 0) + 1;
+      }
+    });
+
+    const catName = pet.catName || '小狸';
+    const snackNote = bonusSnack ? '，幸运星还偷偷多塞了一包小鱼干！' : '！';
+    return {
+      coins,
+      intimacy,
+      eggsAwarded,
+      bonusSnack,
+      message: `大宝箱打开啦！${catName}收到了 +${coins} 金币和 1 颗神秘海岛蛋${snackNote}`,
+      pet,
+    };
+  }
+
+  selectCompanion(companionId: CompanionId | null): PetState {
+    if (companionId === null) {
+      return this.updatePet((current) => {
+        current.activeCompanion = null;
+      });
+    }
+    if (!COMPANION_IDS.includes(companionId)) {
+      throw new HttpError(400, '未知的海岛小伙伴');
+    }
+    const pet = this.getPet();
+    if (!(pet.companions ?? []).includes(companionId)) {
+      throw new HttpError(400, '这位小伙伴还在蛋壳里睡觉呢，继续答题孵化它吧');
+    }
+    return this.updatePet((current) => {
+      current.activeCompanion = companionId;
+    });
   }
 }
 

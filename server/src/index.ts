@@ -186,6 +186,39 @@ export function createApp(dbPath?: string): PurrApp {
     res.json({ pet: db.toggleDecor(decorId) });
   });
 
+  app.post('/api/game/arcade/claim-chest', (req: Request, res: Response) => {
+    const body = asRecord(req.body);
+    const gameId = readString(body.gameId);
+    const subject = readSubject(body.subject);
+    if (!gameId) throw new HttpError(400, '缺少 gameId');
+    if (!subject) throw new HttpError(400, 'subject 必须是 math / chinese / english');
+    const score = typeof body.score === 'number' ? body.score : undefined;
+    const perfectStreak = typeof body.perfectStreak === 'number' ? body.perfectStreak : undefined;
+    res.json(
+      db.claimArcadeChest({
+        gameId: gameId as 'fishing' | 'lilypad_bridge' | 'snack_merge' | 'fish_defense',
+        subject,
+        score,
+        perfectStreak,
+      }),
+    );
+  });
+
+  app.post('/api/game/pet/companion', (req: Request, res: Response) => {
+    const body = asRecord(req.body);
+    const raw = body.companionId;
+    if (raw === null || raw === '') {
+      res.json({ pet: db.selectCompanion(null) });
+      return;
+    }
+    const companionId = readString(raw);
+    res.json({
+      pet: db.selectCompanion(
+        companionId as 'crab_buddy' | 'seagull_buddy' | 'turtle_buddy' | 'starfish_buddy',
+      ),
+    });
+  });
+
   /* -------------------------------- TTS -------------------------------- */
 
   app.get('/api/tts/voices', (_req: Request, res: Response) => {

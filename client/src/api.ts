@@ -4,6 +4,9 @@ import type {
   AiGenerateResponse,
   AnswerSubmitRequest,
   AnswerSubmitResponse,
+  ArcadeChestRequest,
+  ArcadeChestResponse,
+  CompanionId,
   DecorId,
   ExternalSyncResponse,
   GameBootstrapResponse,
@@ -213,6 +216,14 @@ export const api = {
 
   toggleDecor(decorId: DecorId): Promise<ToggleDecorResponse> {
     return send<ToggleDecorResponse>('/api/game/island/toggle-decor', 'POST', { decorId });
+  },
+
+  claimArcadeChest(payload: ArcadeChestRequest): Promise<ArcadeChestResponse> {
+    return send<ArcadeChestResponse>('/api/game/arcade/claim-chest', 'POST', payload);
+  },
+
+  selectCompanion(companionId: CompanionId | null): Promise<{ pet: PetState }> {
+    return send<{ pet: PetState }>('/api/game/pet/companion', 'POST', { companionId });
   },
 
   /**

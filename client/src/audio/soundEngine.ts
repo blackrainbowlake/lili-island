@@ -400,6 +400,61 @@ export class SoundEngine {
     this.playCoin();
   }
 
+  /** Pentatonic rising chime that scales up with consecutive correct answers. */
+  playComboNote(streak: number): void {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
+    const idx = clamp(Math.max(1, streak) - 1, 0, scale.length - 1);
+    const freq = scale[idx]!;
+    this.tone({ freq, duration: 0.22, type: 'triangle', gain: 0.11, filterHz: 3600 });
+    this.tone({ freq: freq * 1.5, duration: 0.18, type: 'sine', gain: 0.055, delay: 0.055 });
+    if (streak >= 3) {
+      this.tone({ freq: freq * 2, duration: 0.24, type: 'sine', gain: 0.045, delay: 0.11 });
+    }
+  }
+
+  /** Tactile bubble pop for English letter spelling tiles. */
+  playBubblePop(step = 0): void {
+    const base = 420 * Math.pow(1.09, clamp(step, 0, 10));
+    this.tone({ freq: base, toFreq: base * 1.65, duration: 0.09, type: 'sine', gain: 0.1, attack: 0.004 });
+    this.tone({ freq: base * 2, duration: 0.07, type: 'triangle', gain: 0.04, delay: 0.03 });
+  }
+
+  /** Elastic merge thump + sparkle for Snack Merge game. */
+  playMergePop(tier = 1): void {
+    const root = 260 + clamp(tier, 0, 7) * 55;
+    this.tone({ freq: root * 0.7, toFreq: root * 1.4, duration: 0.15, type: 'triangle', gain: 0.12 });
+    this.tone({ freq: root * 2, duration: 0.22, type: 'sine', gain: 0.06, delay: 0.07 });
+  }
+
+  /** Cute paw-bubble cannon shot for Fish Defense. */
+  playCannonPew(): void {
+    this.tone({ freq: 740, toFreq: 280, duration: 0.14, type: 'triangle', gain: 0.09, attack: 0.005 });
+    this.noiseBurst({ duration: 0.08, fromHz: 2400, toHz: 900, gain: 0.06, delay: 0.02 });
+  }
+
+  /** Bouncy lilypad splash for Lilypad Bridge. */
+  playLilypadBounce(): void {
+    this.tone({ freq: 310, toFreq: 620, duration: 0.16, type: 'sine', gain: 0.1, attack: 0.008 });
+    this.noiseBurst({ duration: 0.14, fromHz: 1400, toHz: 420, gain: 0.06, delay: 0.06 });
+  }
+
+  /** Grand celebratory arpeggio when opening an arcade treasure chest. */
+  playChestOpen(): void {
+    const arpeggio = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    arpeggio.forEach((freq, i) => {
+      this.tone({ freq, duration: 0.36, type: 'triangle', gain: 0.095, delay: i * 0.075, filterHz: 4200 });
+    });
+  }
+
+  /** Egg crackle + magical hatch fanfare. */
+  playEggHatch(): void {
+    this.noiseBurst({ duration: 0.1, fromHz: 3200, toHz: 1100, gain: 0.08 });
+    this.noiseBurst({ duration: 0.12, fromHz: 2800, toHz: 900, gain: 0.08, delay: 0.14 });
+    [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+      this.tone({ freq, duration: 0.38, type: 'sine', gain: 0.09, delay: 0.28 + i * 0.085 });
+    });
+  }
+
   /* ---------------------------------------------------------------- */
   /* Speech                                                            */
   /* ---------------------------------------------------------------- */

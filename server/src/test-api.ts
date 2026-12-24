@@ -7,6 +7,7 @@ import path from 'node:path';
 import type {
   AiGenerateResponse,
   AnswerSubmitResponse,
+  ArcadeChestResponse,
   ExternalSyncResponse,
   GameBootstrapResponse,
   ImportQuestionsResponse,
@@ -17,6 +18,7 @@ import type {
   QuestionItem,
   QuestionSource,
 } from '../../shared/types.js';
+import { classifyQuestionPace, extractSpellingWord } from '../../shared/questionPace.js';
 import { createApp } from './index.js';
 
 /* ------------------------------------------------------------------ */
@@ -1167,6 +1169,98 @@ async function main(): Promise<void> {
       }
     }
     assert.ok(data.total >= 96, `内置题库总数不足 96：${data.total}`);
+  });
+
+  /* -------------------- 游乐场 / 快慢题分级 / 孵蛋 -------------------- */
+
+  await check('classifyQuestionPace 正确区分快答 / 稳答 / 五星深度思考题', async () => {
+    const fastQ = {
+      stage: 1 as const,
+      questionType: 'word_pic' as const,
+      prompt: '【一上 U1】"pencil" 是哪样文具？',
+      knowledgeTag: '一上U1·基础夯实·School文具',
+    };
+    const thinkQ = {
+      stage: 4 as const,
+      questionType: 'choice' as const,
+      prompt: '【一下·五星思维】小明排第 5，后面还有 7 人，这一队一共有多少人？',
+      knowledgeTag: '一下·五星思维·排队问题',
+    };
+    const mediumQ = {
+      stage: 2 as const,
+      questionType: 'pinyin_match' as const,
+      prompt: '【一上·平翘舌】选出“山”的正确拼音。',
+      knowledgeTag: '一上·易错变式·平翘舌辨析',
+    };
+    assert.equal(classifyQuestionPace(fastQ), 'fast');
+    assert.equal(classifyQuestionPace(thinkQ), 'think');
+    assert.equal(classifyQuestionPace(mediumQ), 'medium');
+
+    const englishItems = db.listQuestions({ subject: 'english', limit: 20 }).items;
+    const pencil = englishItems.find((q) => q.id === 'g1_english_s1_01');
+    assert.ok(pencil);
+    assert.equal(extractSpellingWord(pencil), 'pencil');
+  });
+
+  await check('POST /api/game/arcade/claim-chest 领取宝箱奖励并掉落神秘蛋', async () => {
+    const before = (await get<GameBootstrapResponse>('/api/game/bootstrap')).data.pet;
+    const { status, data } = await post<ArcadeChestResponse>('/api/game/arcade/claim-chest', {
+      gameId: 'lilypad_bridge',
+      subject: 'math',
+      perfectStreak: 4,
+    });
+    assert.equal(status, 200);
+    assert.ok(data.coins >= 24);
+    assert.equal(data.eggsAwarded, 1);
+    assert.equal(data.pet.mysteryEggs, (before.mysteryEggs ?? 0) + 1);
+
+    const bad = await post('/api/game/arcade/claim-chest', {
+      gameId: 'unknown_game',
+      subject: 'math',
+    });
+    assert.equal(bad.status, 400);
+  });
+
+  await check('答对满 5 题自动孵化海岛小伙伴 + POST /api/game/pet/companion 切换', async () => {
+    db.updatePet((pet) => {
+      pet.mysteryEggs = 1;
+      pet.eggProgress = 4;
+      pet.companions = [];
+      pet.activeCompanion = null;
+    });
+
+    const sampleQ = db.listQuestions({ subject: 'math', limit: 5 }).items[0];
+    assert.ok(sampleQ);
+    const { status, data } = await post<AnswerSubmitResponse>('/api/game/answer', {
+      questionId: sampleQ.id,
+      selectedOptionId: sampleQ.answer,
+      attemptNumber: 1,
+    });
+    assert.equal(status, 200);
+    assert.equal(data.correct, true);
+    assert.equal(data.eggEvent?.hatchedCompanion, 'crab_buddy');
+    assert.ok(data.pet.companions?.includes('crab_buddy'));
+    assert.equal(data.pet.activeCompanion, 'crab_buddy');
+
+    // 取消同行伙伴
+    const cleared = await post<{ pet: PetState }>('/api/game/pet/companion', {
+      companionId: null,
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.pet.activeCompanion, null);
+
+    // 重新设为同行伙伴
+    const selected = await post<{ pet: PetState }>('/api/game/pet/companion', {
+      companionId: 'crab_buddy',
+    });
+    assert.equal(selected.status, 200);
+    assert.equal(selected.data.pet.activeCompanion, 'crab_buddy');
+
+    // 未解锁的小伙伴拒绝切换
+    const locked = await post('/api/game/pet/companion', {
+      companionId: 'turtle_buddy',
+    });
+    assert.equal(locked.status, 400);
   });
 
   /* --------------------------- 收尾清理 ------------------------------- */

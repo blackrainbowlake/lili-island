@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AccessoryId,
   AnswerSubmitResponse,
+  ArcadeGameId,
+  CompanionId,
   GameBootstrapResponse,
   PetState,
   SnackId,
@@ -19,11 +21,21 @@ import { LearningModal } from './components/game/LearningModal';
 import type { LearningMode } from './components/game/LearningModal';
 import { ShopModal } from './components/game/ShopModal';
 import { VoicePickerModal } from './components/game/VoicePickerModal';
+import { ArcadeHubModal } from './components/game/ArcadeHubModal';
+import { LilypadBridgeGame } from './components/arcade/LilypadBridgeGame';
+import { SnackMergeGame } from './components/arcade/SnackMergeGame';
+import { FishDefenseGame } from './components/arcade/FishDefenseGame';
 import { ParentAdminModal } from './admin/ParentAdminModal';
+import './styles/arcadeCommon.css';
 
 interface LearningSession {
   subject: Subject;
   mode: LearningMode;
+}
+
+interface ArcadeSession {
+  gameId: ArcadeGameId;
+  subject: Subject;
 }
 
 export const App: React.FC = () => {
@@ -34,6 +46,8 @@ export const App: React.FC = () => {
   const [focusVersion, setFocusVersion] = useState(0);
   const [reaction, setReaction] = useState<SceneReaction | null>(null);
   const [learning, setLearning] = useState<LearningSession | null>(null);
+  const [arcadeHubOpen, setArcadeHubOpen] = useState(false);
+  const [arcadeSession, setArcadeSession] = useState<ArcadeSession | null>(null);
   const [roomOpen, setRoomOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
@@ -128,6 +142,45 @@ export const App: React.FC = () => {
   const switchMode = useCallback((mode: LearningMode) => {
     setLearning((previous) => (previous ? { ...previous, mode } : previous));
   }, []);
+
+  const handleLaunchArcade = useCallback((gameId: ArcadeGameId, subject: Subject) => {
+    setArcadeHubOpen(false);
+    if (gameId === 'fishing') {
+      setArcadeSession(null);
+      setFocus('math');
+      setLearning({ subject: 'math', mode: 'normal' });
+      return;
+    }
+    setLearning(null);
+    setArcadeSession({ gameId, subject });
+  }, []);
+
+  const closeArcade = useCallback(() => {
+    setArcadeSession(null);
+    setFocus('overview');
+    void loadBootstrap(true);
+  }, [loadBootstrap]);
+
+  const backToArcadeHub = useCallback(() => {
+    setArcadeSession(null);
+    setArcadeHubOpen(true);
+    void loadBootstrap(true);
+  }, [loadBootstrap]);
+
+  const handleSelectCompanion = useCallback(
+    async (companionId: CompanionId | null) => {
+      try {
+        const res = await api.selectCompanion(companionId);
+        updatePet(res.pet);
+        soundEngine.playCoin();
+        showToast(companionId ? '新海岛小伙伴已经跟在小狸身边啦！' : '已让小伙伴先回海岛休息～');
+      } catch (caught) {
+        soundEngine.playGentleHint();
+        showToast(caught instanceof ApiError ? caught.message : '切换小伙伴失败了～');
+      }
+    },
+    [showToast, updatePet],
+  );
 
   /* ----------------------------- pet -------------------------------- */
 
@@ -293,6 +346,26 @@ export const App: React.FC = () => {
     );
   }
 
+  if (arcadeSession) {
+    const commonProps = {
+      subject: arcadeSession.subject,
+      pet: bootstrap.pet,
+      progress: bootstrap.dailyProgress[arcadeSession.subject],
+      sound: soundEngine,
+      onClose: closeArcade,
+      onBackToHub: backToArcadeHub,
+      onAnswered: handleAnswered,
+      onPetUpdate: updatePet,
+    };
+    return (
+      <div className="app-shell">
+        {arcadeSession.gameId === 'lilypad_bridge' && <LilypadBridgeGame {...commonProps} />}
+        {arcadeSession.gameId === 'snack_merge' && <SnackMergeGame {...commonProps} />}
+        {arcadeSession.gameId === 'fish_defense' && <FishDefenseGame {...commonProps} />}
+      </div>
+    );
+  }
+
   if (learning && learning.subject === 'math') {
     return (
       <div className="app-shell">
@@ -373,6 +446,22 @@ export const App: React.FC = () => {
 
         <button
           type="button"
+          className="arcade-launch-btn"
+          onClick={() => {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setArcadeHubOpen(true);
+          }}
+          title="打开呼噜岛游乐场：搭荷叶桥 / 合成大猫罐头 / 保卫小鱼干"
+        >
+          🎪 游乐场
+          {(bootstrap.pet.mysteryEggs ?? 0) > 0 && (
+            <span className="arcade-egg-dot">🥚 {bootstrap.pet.mysteryEggs}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
           className="enter-room-btn"
           onClick={() => {
             soundEngine.unlock();
@@ -449,6 +538,17 @@ export const App: React.FC = () => {
         <VoicePickerModal
           onClose={() => setVoicePickerOpen(false)}
           onVoiceChanged={(msg) => showToast(msg)}
+        />
+      )}
+
+      {arcadeHubOpen && (
+        <ArcadeHubModal
+          pet={bootstrap.pet}
+          dailyProgress={bootstrap.dailyProgress}
+          sound={soundEngine}
+          onClose={() => setArcadeHubOpen(false)}
+          onLaunchGame={handleLaunchArcade}
+          onSelectCompanion={handleSelectCompanion}
         />
       )}
 

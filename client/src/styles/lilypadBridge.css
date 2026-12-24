@@ -1,0 +1,284 @@
+.lilypad-shell {
+  background: linear-gradient(180deg, #dff6ff 0%, #c8f0e4 46%, #f8f3e3 100%);
+}
+
+.lilypad-river-stage {
+  display: grid;
+  grid-template-columns: 110px 1fr 110px;
+  align-items: center;
+  gap: 12px;
+  margin: 14px auto 8px;
+  width: min(980px, 94vw);
+  padding: 18px 20px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #56ccf2 0%, #2f9ed8 100%);
+  border: 3px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 14px 30px rgba(24, 96, 146, 0.22), inset 0 -10px 24px rgba(15, 76, 129, 0.18);
+  position: relative;
+}
+
+.river-bank {
+  background: linear-gradient(180deg, #9be15d, #68b845);
+  border-radius: 18px;
+  padding: 10px 8px;
+  text-align: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.12);
+}
+
+.river-stones {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.lily-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.lily-pad {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.24);
+  border: 2px dashed rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  transition: transform 0.25s ease, background 0.25s ease;
+}
+
+.lily-slot.built .lily-pad {
+  background: radial-gradient(circle at 35% 35%, #a7f3d0, #22c55e);
+  border: 3px solid #ecfdf5;
+  box-shadow: 0 8px 18px rgba(15, 81, 50, 0.28);
+  transform: scale(1.06);
+}
+
+.lily-slot.golden .lily-pad {
+  background: radial-gradient(circle at 35% 35%, #fef08a, #f59e0b);
+  border: 3px solid #fffbeb;
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.72);
+}
+
+.lily-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.cat-hopper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.cat-hopper img {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #fff7e6;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
+}
+
+.cat-hopper.on-pad {
+  position: absolute;
+  top: -12px;
+  z-index: 4;
+}
+
+.cat-hopper.hop img {
+  animation: catHop 0.48s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+@keyframes catHop {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-24px) scale(1.12); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.chest-beacon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.chest-icon {
+  font-size: 38px;
+  line-height: 1.1;
+  animation: chestFloat 1.8s ease-in-out infinite;
+}
+
+.chest-beacon.opened .chest-icon {
+  transform: scale(1.22);
+}
+
+@keyframes chestFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.lilypad-question-area {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 10px 16px 24px;
+}
+
+.lilypad-qcard,
+.lilypad-victory-card,
+.lilypad-status-card {
+  width: min(820px, 94vw);
+  background: rgba(255, 253, 247, 0.96);
+  border: 3px solid #f2dfc2;
+  border-radius: 26px;
+  padding: 20px 24px;
+  box-shadow: 0 16px 36px rgba(32, 42, 54, 0.12);
+}
+
+.lilypad-qcard.think-card {
+  border-color: #c4b5fd;
+  box-shadow: 0 16px 36px rgba(124, 58, 237, 0.14);
+}
+
+.lilypad-qcard-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lilypad-ktag {
+  font-size: 12px;
+  color: #786958;
+  font-weight: 700;
+}
+
+.lilypad-qtools {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.lilypad-prompt {
+  margin: 0 0 14px;
+  font-size: 21px;
+  line-height: 1.45;
+  color: #2b241d;
+}
+
+.lilypad-visual-wrap {
+  margin-bottom: 14px;
+}
+
+.lilypad-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lilypad-opt-btn {
+  border: 2px solid #ead8bc;
+  background: #fff;
+  border-radius: 18px;
+  padding: 14px 16px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #312820;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 4px 0 #e6d2b3;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.lilypad-opt-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #ff9f43;
+  background: #fffaf0;
+}
+
+.lilypad-opt-btn.wrong {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  animation: spellerShake 0.36s ease;
+}
+
+.opt-emoji {
+  font-size: 26px;
+}
+
+.opt-sub {
+  font-size: 13px;
+  color: #7c6b5a;
+}
+
+.lilypad-hint-box {
+  margin-top: 14px;
+  background: #fff7ed;
+  border: 2px solid #fed7aa;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.lilypad-victory-card,
+.lilypad-status-card {
+  text-align: center;
+  padding: 30px 24px;
+}
+
+.victory-chest-emoji {
+  font-size: 64px;
+  margin-bottom: 8px;
+}
+
+.victory-rewards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0 22px;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.victory-rewards span {
+  background: #fff6e0;
+  border: 2px solid #fde68a;
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
+.victory-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .lilypad-river-stage {
+    grid-template-columns: 1fr;
+  }
+  .lilypad-options {
+    grid-template-columns: 1fr;
+  }
+}
